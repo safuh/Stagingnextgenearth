@@ -632,7 +632,8 @@ Synthetic `.test` learner identities have random undisclosed password hashes and
 - [x] PostgreSQL/PostGIS migration validation through revision 0073_partner_governance.
 - [x] Focused partner/funder integration tests pass, including remediation and renewed screening.
 - [x] Ruff and MyPy pass; frontend typecheck and ESLint pass.
-- [ ] Finish the full backend suite and production frontend build.
+- [x] Production frontend build, including static page generation and standalone tracing.
+- [ ] Finish the full backend suite and required GitHub CI matrix.
 - [ ] Push, run required GitHub CI and deploy both Render services.
 - [ ] Complete authenticated staging acceptance with actual partner/funder accounts.
 
