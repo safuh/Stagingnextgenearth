@@ -117,7 +117,8 @@ On the **web service only**:
 
 | Variable | Purpose |
 |---|---|
-| `BACKEND_API_URL` | Server-side API origin including prefix, e.g. `https://nextgen-api-au53.onrender.com/api`. Do not prefix with `NEXT_PUBLIC_`. |
+| `BACKEND_API_HOSTPORT` | Render Blueprint web-to-API internal host:port reference, supplied from the `nextgen-api` service. Keep the Blueprint-managed value. |
+| `BACKEND_API_URL` | Local development fallback in `web/.env.local`, e.g. `http://127.0.0.1:8000/api`. It is not the Render Blueprint variable. Do not prefix with `NEXT_PUBLIC_`. |
 | `NEXT_PUBLIC_ORGANIZATION_SLUG` | Public organisation slug, currently `next-gen-for-earth-demo` for staging. This is not a secret. |
 | `ACCESS_TOKEN_MINUTES` | Must match API value; currently `15`. |
 | `REFRESH_TOKEN_DAYS` | Must match API value; currently `14`. |
@@ -132,6 +133,7 @@ These belong on the **dedicated staging API service only**:
 - `CLIMATE_DEMO_SEED_ENABLED=true` only while the synthetic public climate showcase is intentionally required.
 - `LEARNING_DEMO_SEED_ENABLED=true` only for the synthetic learner demonstration fixtures, if the staging seed path is being used.
 - `CLIMATE_INGESTION_QUEUE_ENABLED=false` until a dedicated Render Background Worker has been provisioned, configured and accepted.
+- `IDENTITY_MANUAL_INVITATION_LINKS_ENABLED=true` is currently enabled by the staging Blueprint only. It lets authorised administrators copy an invitation link when SMTP delivery is unavailable; keep it disabled in production.
 - Keep `ENVIRONMENT=production` on hosted staging when production security behaviour is desired; it is independent from `DEPLOYMENT_STAGE`.
 
 Never copy these staging demo flags into production. Production deployment stage blocks synthetic climate publication.

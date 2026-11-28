@@ -58,6 +58,9 @@ services:
         value: "false"
       - key: ODK_TLS_VERIFY
         value: "true"
+      # Keep encrypted tenant ODK Central credentials decryptable across deploys.
+      - key: ODK_ENCRYPTION_KEY
+        sync: false
       - key: DEBUG
         value: "false"
 
