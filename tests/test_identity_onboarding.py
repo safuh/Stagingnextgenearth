@@ -367,3 +367,425 @@ def test_funder_is_a_distinct_invitable_role(identity_client) -> None:
     )
     assert admin_context.status_code == 200
     assert admin_context.json()["memberships"][0]["roles"] == ["admin"]
+
+
+def test_partner_and_funder_invitations_are_bound_to_verified_partner_records(
+    identity_client,
+) -> None:
+    client, sender, _database_path = identity_client
+    admin_token, organization_id = register_admin(client, "partner-owner@example.test")
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    partner = client.post(
+        f"/api/organizations/{organization_id}/partners",
+        headers=headers,
+        json={"name": "Regional Research University", "partner_type": "university"},
+    )
+    assert partner.status_code == 201, partner.text
+    partner_id = partner.json()["id"]
+    verified = client.patch(
+        f"/api/organizations/{organization_id}/partners/{partner_id}",
+        headers=headers,
+        json={"verification_state": "verified", "relationship_status": "active"},
+    )
+    assert verified.status_code == 200
+    partner_contact = client.post(
+        f"/api/organizations/{organization_id}/partners/{partner_id}/contacts",
+        headers=headers,
+        json={
+            "full_name": "Partner Representative",
+            "email": "partner-representative@example.test",
+        },
+    )
+    assert partner_contact.status_code == 201, partner_contact.text
+    assert (
+        client.patch(
+            f"/api/organizations/{organization_id}/partners/{partner_id}/contacts/{partner_contact.json()['id']}",
+            headers=headers,
+            json={"contact_permission": True},
+        ).status_code
+        == 200
+    )
+
+    invitation = client.post(
+        f"/api/organizations/{organization_id}/onboarding-invitations",
+        headers=headers,
+        json={
+            "email": "partner-representative@example.test",
+            "roles": ["institutional_partner"],
+            "partner_id": partner_id,
+        },
+    )
+    assert invitation.status_code == 201, invitation.text
+    accepted = client.post(
+        "/api/auth/invitations/accept",
+        json={"token": sender.token(), "password": "a-long-partner-password-2026"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    partner_context = client.get(
+        "/api/auth/context",
+        headers={"Authorization": f"Bearer {accepted.json()['access_token']}"},
+    )
+    assert partner_context.status_code == 200
+    assert partner_context.json()["memberships"][0]["roles"] == ["institutional_partner"]
+    grants = client.get(
+        f"/api/organizations/{organization_id}/partners/{partner_id}/memberships",
+        headers=headers,
+    )
+    assert grants.status_code == 200
+    assert grants.json()[0]["identifier"] == "partner-representative@example.test"
+    assert grants.json()[0]["status"] == "active"
+
+    withdrawn_contact = client.post(
+        f"/api/organizations/{organization_id}/partners/{partner_id}/contacts",
+        headers=headers,
+        json={"full_name": "Former Representative", "email": "former-partner@example.test"},
+    )
+    assert withdrawn_contact.status_code == 201
+    withdrawn_contact_id = withdrawn_contact.json()["id"]
+    assert (
+        client.patch(
+            f"/api/organizations/{organization_id}/partners/{partner_id}/contacts/{withdrawn_contact_id}",
+            headers=headers,
+            json={"contact_permission": True},
+        ).status_code
+        == 200
+    )
+    withdrawn_invitation = client.post(
+        f"/api/organizations/{organization_id}/onboarding-invitations",
+        headers=headers,
+        json={
+            "email": "former-partner@example.test",
+            "roles": ["institutional_partner"],
+            "partner_id": partner_id,
+        },
+    )
+    assert withdrawn_invitation.status_code == 201
+    withdrawn_token = sender.token()
+    assert (
+        client.patch(
+            f"/api/organizations/{organization_id}/partners/{partner_id}/contacts/{withdrawn_contact_id}",
+            headers=headers,
+            json={"contact_permission": False},
+        ).status_code
+        == 200
+    )
+    withdrawn_acceptance = client.post(
+        "/api/auth/invitations/accept",
+        json={"token": withdrawn_token, "password": "a-long-partner-password-2026"},
+    )
+    assert withdrawn_acceptance.status_code == 409
+
+    funder = client.post(
+        f"/api/organizations/{organization_id}/partners",
+        headers=headers,
+        json={"name": "Regional Climate Fund", "partner_type": "funder"},
+    )
+    assert funder.status_code == 201
+    funder_id = funder.json()["id"]
+    assert (
+        client.patch(
+            f"/api/organizations/{organization_id}/partners/{funder_id}",
+            headers=headers,
+            json={"verification_state": "verified", "relationship_status": "active"},
+        ).status_code
+        == 200
+    )
+    funder_contact = client.post(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/contacts",
+        headers=headers,
+        json={"full_name": "Funder Representative", "email": "funder-representative@example.test"},
+    )
+    assert funder_contact.status_code == 201, funder_contact.text
+    assert (
+        client.patch(
+            f"/api/organizations/{organization_id}/partners/{funder_id}/contacts/{funder_contact.json()['id']}",
+            headers=headers,
+            json={"contact_permission": True},
+        ).status_code
+        == 200
+    )
+    funder_invitation = client.post(
+        f"/api/organizations/{organization_id}/onboarding-invitations",
+        headers=headers,
+        json={
+            "email": "funder-representative@example.test",
+            "roles": ["funder"],
+            "partner_id": funder_id,
+        },
+    )
+    assert funder_invitation.status_code == 201, funder_invitation.text
+    funder_acceptance = client.post(
+        "/api/auth/invitations/accept",
+        json={"token": sender.token(), "password": "a-long-funder-password-2026"},
+    )
+    assert funder_acceptance.status_code == 200, funder_acceptance.text
+    funder_headers = {"Authorization": f"Bearer {funder_acceptance.json()['access_token']}"}
+    funding_base = f"/api/organizations/{organization_id}/funding"
+    award = client.post(
+        f"{funding_base}/awards",
+        headers=headers,
+        json={
+            "title": "Regional Climate Evidence Grant",
+            "donor_name": "Regional Climate Fund",
+            "partner_id": funder_id,
+            "award_amount": "100000.00",
+            "currency": "KES",
+            "status": "active",
+        },
+    )
+    assert award.status_code == 201, award.text
+    programme = client.post(
+        f"/api/organizations/{organization_id}/programmes",
+        headers=headers,
+        json={"title": "Regional Climate Evidence Programme", "slug": "regional-climate-evidence"},
+    )
+    assert programme.status_code == 201, programme.text
+    budget_line = client.post(
+        f"{funding_base}/awards/{award.json()['id']}/budget-lines",
+        headers=headers,
+        json={
+            "name": "Climate data collection",
+            "budget_amount": "60000.00",
+            "programme_id": programme.json()["id"],
+        },
+    )
+    assert budget_line.status_code == 201, budget_line.text
+    deliverable = client.post(
+        f"/api/organizations/{organization_id}/programmes/{programme.json()['id']}/deliverables",
+        headers=headers,
+        json={"title": "Quarterly climate evidence report", "due_date": "2027-03-31"},
+    )
+    assert deliverable.status_code == 201, deliverable.text
+    for entry_type, amount in (
+        ("pledge", "75000.00"),
+        ("commitment", "50000.00"),
+        ("expenditure", "10000.00"),
+    ):
+        entry = client.post(
+            f"{funding_base}/awards/{award.json()['id']}/ledger",
+            headers=headers,
+            json={
+                "entry_type": entry_type,
+                "amount": amount,
+                "occurred_on": "2026-11-28",
+                "description": f"Illustrative {entry_type} record",
+                **(
+                    {"budget_line_id": budget_line.json()["id"]}
+                    if entry_type == "expenditure"
+                    else {}
+                ),
+            },
+        )
+        assert entry.status_code == 201, entry.text
+    funder_report = client.get(f"{funding_base}/partner-report", headers=funder_headers)
+    assert funder_report.status_code == 200, funder_report.text
+    assert len(funder_report.json()) == 1
+    funder_award = funder_report.json()[0]["awards"][0]
+    assert funder_report.json()[0]["partner_name"] == "Regional Climate Fund"
+    assert funder_award["award_amount"] == "100000.00"
+    assert funder_award["pledged_amount"] == "75000.00"
+    assert funder_award["committed_amount"] == "50000.00"
+    assert funder_award["expenditure_amount"] == "10000.00"
+    assert funder_award["budget_lines"][0]["remaining_amount"] == "50000.00"
+    assert funder_award["deliverables"][0]["title"] == "Quarterly climate evidence report"
+    assert funder_award["deliverables"][0]["status"] == "planned"
+    assert "evidence_url" not in funder_award["deliverables"][0]
+    funder_csv = client.get(f"{funding_base}/partner-report.csv", headers=funder_headers)
+    assert funder_csv.status_code == 200, funder_csv.text
+    assert "text/csv" in funder_csv.headers["content-type"]
+    assert "Regional Climate Fund" in funder_csv.text
+    assert "Quarterly climate evidence report" in funder_csv.text
+    assert "private/partners/" not in funder_csv.text
+    assert "private, no-store" in funder_csv.headers["cache-control"]
+    assert (
+        client.get(
+            f"{funding_base}/partner-report",
+            headers={"Authorization": f"Bearer {accepted.json()['access_token']}"},
+        ).status_code
+        == 403
+    )
+
+    due_diligence = client.post(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/due-diligence",
+        headers=headers,
+        json={
+            "review_type": "financial_controls",
+            "status": "pending",
+            "findings": "Financial control checks are in review for the demonstration partner.",
+            "evidence_reference": "private/partners/regional-climate-fund/financial-review.pdf",
+        },
+    )
+    assert due_diligence.status_code == 201, due_diligence.text
+    assert due_diligence.json()["reviewed_at"] is None
+    completed_review = client.patch(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/due-diligence/{due_diligence.json()['id']}",
+        headers=headers,
+        json={
+            "status": "passed",
+            "findings": "Financial control checks passed.",
+            "next_review_at": "2027-11-28T00:00:00Z",
+        },
+    )
+    assert completed_review.status_code == 200, completed_review.text
+    assert completed_review.json()["reviewed_at"] is not None
+    diligence_list = client.get(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/due-diligence",
+        headers=headers,
+    )
+    assert diligence_list.status_code == 200
+    assert len(diligence_list.json()) == 1
+    assert (
+        client.get(
+            f"/api/organizations/{organization_id}/partners/{funder_id}/due-diligence",
+            headers=funder_headers,
+        ).status_code
+        == 403
+    )
+
+    invalid_date_agreement = client.post(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/agreements",
+        headers=headers,
+        json={
+            "agreement_type": "grant_agreement",
+            "reference": "RCF-INVALID-DATES",
+            "title": "Invalid agreement date order",
+            "start_date": "2027-12-01",
+            "end_date": "2027-01-01",
+        },
+    )
+    assert invalid_date_agreement.status_code == 422
+
+    agreement = client.post(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/agreements",
+        headers=headers,
+        json={
+            "agreement_type": "grant_agreement",
+            "reference": "RCF-2026-001",
+            "title": "Regional Climate Evidence Funding Agreement",
+            "scope": "Support climate evidence collection and reporting.",
+            "currency": "kes",
+            "value": "100000.00",
+            "start_date": "2026-11-28",
+            "end_date": "2027-11-30",
+        },
+    )
+    assert agreement.status_code == 201, agreement.text
+    agreement_id = agreement.json()["id"]
+    invalid_transition = client.patch(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/agreements/{agreement_id}",
+        headers=headers,
+        json={"status": "active"},
+    )
+    assert invalid_transition.status_code == 409
+    for next_status in ("review", "approved", "signed", "active"):
+        if next_status == "signed":
+            missing_signed_document = client.patch(
+                f"/api/organizations/{organization_id}/partners/{funder_id}/agreements/{agreement_id}",
+                headers=headers,
+                json={"status": "signed"},
+            )
+            assert missing_signed_document.status_code == 409
+            public_signed_document = client.patch(
+                f"/api/organizations/{organization_id}/partners/{funder_id}/agreements/{agreement_id}",
+                headers=headers,
+                json={
+                    "status": "signed",
+                    "document_reference": "https://example.org/signed-agreement.pdf",
+                },
+            )
+            assert public_signed_document.status_code == 422
+        transition = client.patch(
+            f"/api/organizations/{organization_id}/partners/{funder_id}/agreements/{agreement_id}",
+            headers=headers,
+            json={
+                "status": next_status,
+                **(
+                    {
+                        "document_reference": (
+                            "private/partners/regional-climate-fund/agreements/rcf-2026-001.pdf"
+                        )
+                    }
+                    if next_status == "signed"
+                    else {}
+                ),
+            },
+        )
+        assert transition.status_code == 200, transition.text
+        assert transition.json()["status"] == next_status
+    immutable_agreement = client.patch(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/agreements/{agreement_id}",
+        headers=headers,
+        json={"scope": "Attempted rewrite after signature"},
+    )
+    assert immutable_agreement.status_code == 409
+    portal_agreements = client.get(
+        f"/api/organizations/{organization_id}/partner-portal/agreements",
+        headers=funder_headers,
+    )
+    assert portal_agreements.status_code == 200, portal_agreements.text
+    assert portal_agreements.json()[0]["agreements"][0]["reference"] == "RCF-2026-001"
+    assert "document_reference" not in portal_agreements.json()[0]["agreements"][0]
+    partner_agreements = client.get(
+        f"/api/organizations/{organization_id}/partner-portal/agreements",
+        headers={"Authorization": f"Bearer {accepted.json()['access_token']}"},
+    )
+    assert partner_agreements.status_code == 200
+    assert partner_agreements.json()[0]["agreements"] == []
+    failed_screening = client.post(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/due-diligence",
+        headers=headers,
+        json={
+            "review_type": "sanctions_screening",
+            "status": "failed",
+            "findings": "A screening exception requires remediation before portal access resumes.",
+        },
+    )
+    assert failed_screening.status_code == 201
+    assert client.get(f"{funding_base}/partner-report", headers=funder_headers).status_code == 403
+    assert (
+        client.get(f"{funding_base}/partner-report.csv", headers=funder_headers).status_code == 403
+    )
+    assert (
+        client.get(
+            f"/api/organizations/{organization_id}/partner-portal/agreements",
+            headers=funder_headers,
+        ).status_code
+        == 403
+    )
+
+    reopened_screening = client.post(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/due-diligence",
+        headers=headers,
+        json={
+            "review_type": "sanctions_screening",
+            "status": "pending",
+            "findings": "A new sanctions re-review is underway.",
+        },
+    )
+    assert reopened_screening.status_code == 201
+    assert client.get(f"{funding_base}/partner-report", headers=funder_headers).status_code == 403
+
+    cleared_screening = client.post(
+        f"/api/organizations/{organization_id}/partners/{funder_id}/due-diligence",
+        headers=headers,
+        json={
+            "review_type": "sanctions_screening",
+            "status": "passed",
+            "findings": "The screening exception was resolved and independently rechecked.",
+            "next_review_at": "2027-11-28T00:00:00Z",
+        },
+    )
+    assert cleared_screening.status_code == 201
+    assert client.get(f"{funding_base}/partner-report", headers=funder_headers).status_code == 200
+
+    mismatch = client.post(
+        f"/api/organizations/{organization_id}/onboarding-invitations",
+        headers=headers,
+        json={
+            "email": "wrong-role@example.test",
+            "roles": ["funder"],
+            "partner_id": partner_id,
+        },
+    )
+    assert mismatch.status_code == 422

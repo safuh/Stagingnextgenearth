@@ -18,16 +18,19 @@ from stagingnextgenearth.platform.models import (
     ProgrammeIndicator,
     ProgrammeIndicatorMeasurement,
     ProgrammeMilestone,
+    ProgrammePartner,
     Project,
 )
 
 from .dependencies import (
     Principal,
     get_current_principal,
+    get_membership_roles,
     get_session,
     membership_has_any_role,
     require_membership,
 )
+from .partner_access import partner_records_for_membership
 
 router = APIRouter(prefix="/organizations/{organization_id}/programmes", tags=["programmes"])
 public_router = APIRouter(tags=["public-programmes"])
@@ -104,13 +107,23 @@ async def list_programmes(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> list[ProgrammeRead]:
     """List programmes only inside an organisation the caller actively belongs to."""
-    result = await session.scalars(
-        select(Programme)
-        .where(Programme.organization_id == organization_id)
-        .order_by(Programme.created_at.desc())
-    )
+    roles = await get_membership_roles(session, membership)
+    statement = select(Programme).where(Programme.organization_id == organization_id)
+    if not roles.intersection({"admin", "founder", "executive"}) and roles.intersection(
+        {"institutional_partner", "funder"}
+    ):
+        partners = await partner_records_for_membership(session, membership, organization_id)
+        partner_ids = [partner.id for partner in partners]
+        if not partner_ids:
+            return []
+        programme_ids = select(ProgrammePartner.programme_id).where(
+            ProgrammePartner.organization_id == organization_id,
+            ProgrammePartner.partner_id.in_(partner_ids),
+            ProgrammePartner.status.in_({"planned", "active"}),
+        )
+        statement = statement.where(Programme.id.in_(programme_ids))
+    result = await session.scalars(statement.order_by(Programme.created_at.desc()))
     return [ProgrammeRead.model_validate(item) for item in result.all()]
-
 
 
 class ProgrammeUpdate(BaseModel):
@@ -176,11 +189,7 @@ async def update_programme(
         changes["summary"] = changes["summary"].strip() or None
     for field, value in changes.items():
         setattr(programme, field, value)
-    if (
-        programme.start_date
-        and programme.end_date
-        and programme.end_date < programme.start_date
-    ):
+    if programme.start_date and programme.end_date and programme.end_date < programme.start_date:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "end_date must not precede start_date",
@@ -263,6 +272,7 @@ async def update_programme_status(
 
 class PublicProgrammeRead(BaseModel):
     """Public programme catalogue fields."""
+
     model_config = ConfigDict(from_attributes=True)
     id: str
     organization_id: str
@@ -348,6 +358,7 @@ async def list_public_programme_projects(
         .limit(500)
     )
     return [PublicProgrammeProjectRead.model_validate(item) for item in rows.all()]
+
 
 class PublicProgrammeMilestoneRead(BaseModel):
     """Completed public milestone without internal ownership metadata."""
@@ -506,4 +517,3 @@ async def get_public_programme_report(
         deliverables=deliverables,
         indicators=indicators,
     )
-

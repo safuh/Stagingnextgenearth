@@ -1,7 +1,7 @@
 # NextGen For Earth — Product Status, Priorities and Acceptance Roadmap
 
-**Working baseline:** `feat/identity-lifecycle-m173`
-**Roadmap branch:** `feat/identity-lifecycle-m173`
+**Working baseline:** `feat/funder-partner-lifecycle-m174`
+**Roadmap branch:** `feat/funder-partner-lifecycle-m174`
 **Review date:** 28 November 2026
 
 This document is the product-facing source of truth for what the repository currently implements, what is only seeded or demonstrated, and what remains to be accepted. A checked item means the implementation and its acceptance evidence have been verified; code presence or a successful build alone is not sufficient.
@@ -286,5 +286,11 @@ Local integration coverage now exercises the no-data state, current activity, re
 ## Next delivery milestones
 
 - **M173 — Identity and secure onboarding:** implementation branch `feat/identity-lifecycle-m173`; provider configuration and live acceptance remain open. See [IDENTITY_OPERATIONS.md](IDENTITY_OPERATIONS.md).
-- **M174 — Funder and institutional partner lifecycle:** [GitHub issue #174](https://github.com/safuh/Stagingnextgenearth/issues/174).
-- **M175 — Research integrations and climate intelligence:** [GitHub issue #175](https://github.com/safuh/Stagingnextgenearth/issues/175).
+- **M174 — Partner and funder lifecycle:** local implementation is complete for scoped access, governance, agreements and funder reporting; full-suite, CI and staging acceptance remain.
+- **M175 — Research integrations and climate intelligence:** continue provider-backed discovery, governed ingestion, reproducibility, regional products and evidence-linked public reporting.
+
+## M174 — Partner and funder lifecycle
+
+The local implementation now binds each external partner/funder membership to an explicitly verified partner record, requires a named consented contact for invitations, scopes programme listings and partner reports to linked programmes, and provides funder-only award/ledger/budget/deliverable reporting. It also adds due-diligence reviews and a signed-agreement state machine. Revisions 0072 and 0073 are included in the disposable PostgreSQL/PostGIS migration acceptance run. Focused partner/funder tests, Ruff, MyPy, frontend typecheck and ESLint pass; full-suite, CI and live staging acceptance are pending.
+
+Operational boundaries: private document references are metadata only; secure document upload, retention and malware scanning must be configured before real signed agreements or due-diligence evidence are uploaded. Funding commitments are not disbursements, and reporting totals remain separated by award currency.

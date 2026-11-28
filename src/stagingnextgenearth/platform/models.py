@@ -1949,6 +1949,41 @@ class InstitutionalPartner(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
 
+class PartnerMembershipAccess(Base):
+    """Explicit link between an organisation member and one external partner record."""
+
+    __tablename__ = "partner_membership_access"
+    __table_args__ = (
+        UniqueConstraint(
+            "membership_id", "partner_id", name="uq_partner_membership_access"
+        ),
+        CheckConstraint(
+            "status IN ('active','revoked')", name="ck_partner_membership_access_status"
+        ),
+        Index("ix_partner_membership_access_org_member", "organization_id", "membership_id", "status"),
+        Index("ix_partner_membership_access_org_partner", "organization_id", "partner_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    membership_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organization_memberships.id", ondelete="CASCADE"), nullable=False
+    )
+    partner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("institutional_partners.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    created_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class InstitutionalPartnerContact(Base):
     """Private partner liaison record with explicit contact permission tracking."""
     __tablename__ = "institutional_partner_contacts"
@@ -1968,6 +2003,78 @@ class InstitutionalPartnerContact(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     updated_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class PartnerDueDiligenceReview(Base):
+    """Auditable partner screening and periodic due-diligence review."""
+
+    __tablename__ = "partner_due_diligence_reviews"
+    __table_args__ = (
+        CheckConstraint(
+            "review_type IN ('legal_registration','sanctions_screening','safeguarding','data_protection','financial_controls','references','other')",
+            name="ck_partner_due_diligence_type",
+        ),
+        CheckConstraint(
+            "status IN ('pending','passed','failed','remediation_required')",
+            name="ck_partner_due_diligence_status",
+        ),
+        Index("ix_partner_due_diligence_partner_time", "organization_id", "partner_id", "updated_at"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    partner_id: Mapped[str] = mapped_column(String(36), ForeignKey("institutional_partners.id", ondelete="CASCADE"), nullable=False)
+    review_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    findings: Mapped[str | None] = mapped_column(Text)
+    evidence_reference: Mapped[str | None] = mapped_column(String(500))
+    reviewed_by: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_review_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class PartnerAgreement(Base):
+    """Versioned agreement metadata and approval/signature lifecycle."""
+
+    __tablename__ = "partner_agreements"
+    __table_args__ = (
+        CheckConstraint(
+            "agreement_type IN ('memorandum_of_understanding','grant_agreement','service_agreement','data_sharing','research_collaboration','other')",
+            name="ck_partner_agreement_type",
+        ),
+        CheckConstraint(
+            "status IN ('draft','review','approved','signed','active','expired','terminated')",
+            name="ck_partner_agreement_status",
+        ),
+        CheckConstraint("value IS NULL OR value >= 0", name="ck_partner_agreement_value"),
+        CheckConstraint("currency IS NULL OR length(currency) = 3", name="ck_partner_agreement_currency"),
+        CheckConstraint("end_date IS NULL OR start_date IS NULL OR end_date >= start_date", name="ck_partner_agreement_date_order"),
+        UniqueConstraint("organization_id", "reference", name="uq_partner_agreement_reference"),
+        Index("ix_partner_agreements_partner_status", "organization_id", "partner_id", "status"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    partner_id: Mapped[str] = mapped_column(String(36), ForeignKey("institutional_partners.id", ondelete="CASCADE"), nullable=False)
+    agreement_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    reference: Mapped[str] = mapped_column(String(120), nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    scope: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
+    currency: Mapped[str | None] = mapped_column(String(3))
+    value: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    document_reference: Mapped[str | None] = mapped_column(String(500))
+    approved_by: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
