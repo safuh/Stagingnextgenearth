@@ -332,10 +332,47 @@ def test_learner_invitation_enrols_in_the_selected_published_course(identity_cli
 def test_funder_is_a_distinct_invitable_role(identity_client) -> None:
     client, sender, _database_path = identity_client
     admin_token, organization_id = register_admin(client, "funder-owner@example.test")
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    unlinked_invitation = client.post(
+        f"/api/organizations/{organization_id}/onboarding-invitations",
+        headers=headers,
+        json={"email": "funder-contact@example.test", "roles": ["funder"]},
+    )
+    assert unlinked_invitation.status_code == 422
+
+    partner = client.post(
+        f"/api/organizations/{organization_id}/partners",
+        headers=headers,
+        json={"name": "Regional Climate Fund", "partner_type": "funder"},
+    )
+    assert partner.status_code == 201, partner.text
+    partner_id = partner.json()["id"]
+    verified = client.patch(
+        f"/api/organizations/{organization_id}/partners/{partner_id}",
+        headers=headers,
+        json={"verification_state": "verified", "relationship_status": "active"},
+    )
+    assert verified.status_code == 200
+    contact = client.post(
+        f"/api/organizations/{organization_id}/partners/{partner_id}/contacts",
+        headers=headers,
+        json={"full_name": "Funder Representative", "email": "funder-contact@example.test"},
+    )
+    assert contact.status_code == 201, contact.text
+    consented = client.patch(
+        f"/api/organizations/{organization_id}/partners/{partner_id}/contacts/{contact.json()['id']}",
+        headers=headers,
+        json={"contact_permission": True},
+    )
+    assert consented.status_code == 200
     invitation = client.post(
         f"/api/organizations/{organization_id}/onboarding-invitations",
-        headers={"Authorization": f"Bearer {admin_token}"},
-        json={"email": "funder-contact@example.test", "roles": ["funder"]},
+        headers=headers,
+        json={
+            "email": "funder-contact@example.test",
+            "roles": ["funder"],
+            "partner_id": partner_id,
+        },
     )
     assert invitation.status_code == 201, invitation.text
     accepted = client.post(
