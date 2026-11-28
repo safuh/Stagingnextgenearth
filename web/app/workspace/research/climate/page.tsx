@@ -6,6 +6,7 @@ import { ApiRequestError, apiGet, apiPost, hasSession } from "@/lib/api";
 
 type Organisation = { id: string; name: string; country_code: string };
 type Membership = { user_id: string; role: string; roles?: string[]; status: string };
+type ProviderQueueStatus = { enabled: boolean };
 type ProviderCooldown = {
   provider_id: "chirps-v3";
   active: boolean;
@@ -19,6 +20,7 @@ type IngestionRun = {
   status: string; records_received: number; records_inserted: number; records_skipped: number;
   pending_observations: number; verified_observations: number; rejected_observations: number;
   error_summary: string | null; started_at: string; finished_at: string | null;
+  attempt_count: number; max_attempts: number; next_attempt_at: string | null;
 };
 type Observation = {
   id: string; observed_at: string; variable: string; value: number; unit: string;
@@ -75,6 +77,7 @@ export default function ClimateResearchStudioPage() {
   const [membership, setMembership] = useState<Membership | null>(null);
   const [stage, setStage] = useState<Stage>("collect");
   const [runs, setRuns] = useState<IngestionRun[]>([]);
+  const [queueEnabled, setQueueEnabled] = useState(false);
   const [observations, setObservations] = useState<Observation[]>([]);
   const [quality, setQuality] = useState<QualitySummary | null>(null);
   const [releases, setReleases] = useState<Release[]>([]);
@@ -138,16 +141,18 @@ export default function ClimateResearchStudioPage() {
   const selectedReleaseRun = publishableRuns.find((run) => run.id === selectedRunId) ?? publishableRuns[0] ?? null;
 
   const loadWorkspace = useCallback(async (orgId: string) => {
-    const [member, runItems, qualitySummary, releaseItems, cooldown] = await Promise.all([
+    const [member, runItems, qualitySummary, releaseItems, cooldown, queueStatus] = await Promise.all([
       apiGet<Membership>(`/organizations/${orgId}/memberships/me`),
       apiGet<IngestionRun[]>(`/organizations/${orgId}/climate-ingestion?limit=50`),
       apiGet<QualitySummary>(`/organizations/${orgId}/climate-observations/quality-summary`),
       apiGet<Release[]>(`/organizations/${orgId}/climate-public-releases?limit=100`),
       apiGet<ProviderCooldown>(`/organizations/${orgId}/climate-ingestion/cooldown?provider_id=chirps-v3`),
+      apiGet<ProviderQueueStatus>(`/organizations/${orgId}/climate-ingestion/queue/status`),
     ]);
     if (member.status !== "active") throw new Error("An active organisation membership is required.");
     setMembership(member);
     setRuns(runItems);
+    setQueueEnabled(queueStatus.enabled);
     setQuality(qualitySummary);
     setReleases(releaseItems);
     setRetryUntil(cooldown.active ? Date.now() + cooldown.retry_after_seconds * 1000 : null);
@@ -182,11 +187,13 @@ export default function ClimateResearchStudioPage() {
       apiGet<QualitySummary>(`/organizations/${organisationId}/climate-observations/quality-summary`),
       apiGet<Release[]>(`/organizations/${organisationId}/climate-public-releases?limit=100`),
       apiGet<ProviderCooldown>(`/organizations/${organisationId}/climate-ingestion/cooldown?provider_id=chirps-v3`),
-    ]).then(([member, runItems, qualitySummary, releaseItems, cooldown]) => {
+      apiGet<ProviderQueueStatus>(`/organizations/${organisationId}/climate-ingestion/queue/status`),
+    ]).then(([member, runItems, qualitySummary, releaseItems, cooldown, queueStatus]) => {
       if (!active) return;
       if (member.status !== "active") throw new Error("An active organisation membership is required.");
       setMembership(member);
       setRuns(runItems);
+      setQueueEnabled(queueStatus.enabled);
       setQuality(qualitySummary);
       setReleases(releaseItems);
       setRetryUntil(cooldown.active ? Date.now() + cooldown.retry_after_seconds * 1000 : null);
@@ -197,6 +204,18 @@ export default function ClimateResearchStudioPage() {
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [organisationId]);
+
+  const hasActiveIngestionJobs = runs.some((run) => run.status === "queued" || run.status === "running");
+
+  useEffect(() => {
+    if (!organisationId || !hasActiveIngestionJobs) return;
+    const timer = window.setInterval(() => {
+      void loadWorkspace(organisationId).catch((cause: unknown) => {
+        setError(cause instanceof Error ? cause.message : "Unable to refresh ingestion jobs.");
+      });
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [organisationId, hasActiveIngestionJobs, loadWorkspace]);
 
   useEffect(() => {
     if (!organisationId || !selectedRunId) { setObservations([]); return; }
@@ -448,11 +467,14 @@ export default function ClimateResearchStudioPage() {
                   </section>
                   <aside className="climate-side-panel">
                     <p className="climate-kicker">RECENT ACTIVITY</p><h3>Ingestion ledger</h3>
+                    <p className="climate-muted">{queueEnabled ? "Durable worker queue enabled" : "Bounded synchronous ingestion mode"}</p>
                     {runs.length === 0 ? <p className="climate-muted">No provider runs yet. Start with a bounded CHIRPS request.</p> : runs.slice(0, 7).map((run) => (
                       <button className="climate-run-row" key={run.id} onClick={() => { setSelectedRunId(run.id); setStage("verify"); }}>
                         <span>
                           <strong>{run.source_name}</strong>
                           <small>{formatDate(run.started_at)} · {run.records_inserted.toLocaleString()} records</small>
+                          {(run.status === "queued" || run.status === "running") && <small>Attempt {run.attempt_count} of {run.max_attempts} · refreshes automatically</small>}
+                          {run.next_attempt_at && <small>Next retry {formatDate(run.next_attempt_at)}</small>}
                           {run.error_summary && <small className="climate-run-error" role="note">{run.error_summary}</small>}
                         </span>
                         <i className={run.status === "completed" ? "is-good" : "is-warn"}>{run.status}</i>
@@ -472,6 +494,12 @@ export default function ClimateResearchStudioPage() {
                     <label className="climate-select-label">SELECT PROVIDER RUN<select value={selectedRunId} onChange={(event) => setSelectedRunId(event.target.value)}><option value="">Choose a provider run</option>{runs.map((run) => <option key={run.id} value={run.id}>{run.source_name} · {formatDate(run.started_at)} · {run.records_inserted} records</option>)}</select></label>
                     {selectedRun && (
                       <>
+                        {(selectedRun.status === "queued" || selectedRun.status === "running") && (
+                          <div className="climate-form-note" role="status">
+                            <strong>{selectedRun.status === "queued" ? "Waiting for climate worker" : "Provider retrieval in progress"}</strong>
+                            <span>This job is durable and the ledger refreshes automatically. Quality review becomes available after the provider run completes.</span>
+                          </div>
+                        )}
                         <div className="climate-run-facts">
                           <div><small>Provider</small><strong>{selectedRun.source_name}</strong></div>
                           <div><small>Area label</small><strong>{String(selectedRun.requested_area?.label ?? "Not recorded")}</strong></div>

@@ -27,6 +27,7 @@ async def persist_provider_measurements(
     measurements: AsyncIterator[ClimateMeasurement],
     area_label: str | None = None,
     product_variant: str | None = None,
+    existing_run: ClimateIngestionRun | None = None,
 ) -> ClimateIngestionRun:
     """Persist one provider stream atomically; new records remain pending review.
 
@@ -36,7 +37,7 @@ async def persist_provider_measurements(
     Provider identity is unique per organisation; the database constraint is
     the final concurrency guard, so callers should retry uniqueness races.
     """
-    run = ClimateIngestionRun(
+    run = existing_run or ClimateIngestionRun(
         organization_id=organization_id,
         provider_id=provider_id,
         source_name=source_name,
@@ -60,7 +61,11 @@ async def persist_provider_measurements(
         status="running",
         started_by=actor_user_id,
     )
-    session.add(run)
+    if existing_run is None:
+        session.add(run)
+    # A queued run already exists and was committed by the claim transaction.
+    # Do not update it before the provider stream: keeping the row unlocked lets
+    # the worker heartbeat extend its lease while network I/O is in progress.
     await session.flush()
 
     received = 0

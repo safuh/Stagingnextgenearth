@@ -340,14 +340,24 @@ class ClimateIngestionRun(Base):
     __tablename__ = "climate_ingestion_runs"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('running', 'completed', 'failed')",
+            "status IN ('queued', 'running', 'completed', 'failed')",
             name="ck_climate_ingestion_run_status",
         ),
         CheckConstraint(
             "records_received >= 0 AND records_inserted >= 0 AND records_skipped >= 0",
             name="ck_climate_ingestion_run_counts",
         ),
+        CheckConstraint(
+            "attempt_count >= 0 AND max_attempts >= 1 AND attempt_count <= max_attempts",
+            name="ck_climate_ingestion_run_attempts",
+        ),
         Index("ix_climate_ingestion_runs_org_started", "organization_id", "started_at"),
+        Index(
+            "ix_climate_ingestion_runs_queue",
+            "status",
+            "next_attempt_at",
+            "lease_expires_at",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
@@ -360,7 +370,13 @@ class ClimateIngestionRun(Base):
     requested_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     requested_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     requested_area: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    request_payload: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="running")
+    attempt_count: Mapped[int] = mapped_column(nullable=False, default=0, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(nullable=False, default=3, server_default="3")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    worker_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
     records_received: Mapped[int] = mapped_column(nullable=False, default=0)
     records_inserted: Mapped[int] = mapped_column(nullable=False, default=0)
     records_skipped: Mapped[int] = mapped_column(nullable=False, default=0)

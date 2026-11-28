@@ -291,6 +291,28 @@ Local integration coverage now exercises the no-data state, current activity, re
 
 ## M174 — Partner and funder lifecycle
 
-The local implementation now binds each external partner/funder membership to an explicitly verified partner record, requires a named consented contact for invitations, scopes programme listings and partner reports to linked programmes, and provides funder-only award/ledger/budget/deliverable reporting. It also adds due-diligence reviews and a signed-agreement state machine. Revisions 0072 and 0073 are included in the disposable PostgreSQL/PostGIS migration acceptance run. Focused partner/funder tests, Ruff, MyPy, frontend typecheck/ESLint and the Next.js production build pass; the full-suite CI matrix and live staging acceptance are pending.
+The merged M174 implementation binds each external partner/funder membership to an explicitly verified partner record, requires a named consented contact for invitations, scopes programme listings and partner reports to linked programmes, and provides funder-only award/ledger/budget/deliverable reporting. It also adds due-diligence reviews and a signed-agreement state machine. Revisions 0072 and 0073 passed disposable PostgreSQL/PostGIS migration acceptance. Required GitHub CI passed across all six jobs and PR #177 was merged to main as b34cd85. Render deployment and authenticated partner/funder staging acceptance remain pending workspace confirmation.
 
 Operational boundaries: private document references are metadata only; secure document upload, retention and malware scanning must be configured before real signed agreements or due-diligence evidence are uploaded. Funding commitments are not disbursements, and reporting totals remain separated by award currency.
+
+
+## M175 — Research and climate intelligence operations
+
+M175 has started with durable provider ingestion. The API can persist bounded
+provider requests as queued jobs, and a separate worker claims them using
+PostgreSQL row locking, expiring leases and bounded retry backoff. The queue is
+disabled by default; the existing synchronous endpoint remains the safe
+fallback until a dedicated Render Background Worker is provisioned and
+accepted. Migration 0074 has passed PostgreSQL/PostGIS upgrade, downgrade and
+re-upgrade. Focused worker/API/provider persistence and public-release regression tests pass
+(41 tests); Ruff, MyPy, frontend typecheck/lint/unit tests and the Next.js
+production build pass. The first full backend run had 334 passes and four skips,
+with one raw-SQL fixture default failure; the affected test now passes after
+adding server-side model defaults. A final full-suite rerun and GitHub CI remain.
+
+The next research-intelligence increments will extend scholarly discovery
+beyond OpenAlex (Crossref reconciliation and curated source discovery), make
+provider coverage/freshness/quality and provenance visible in the climate
+workspace, and connect reproducible climate analyses and reviewed evidence to
+research studies and partner/funder reporting. External provider data and
+synthetic demo fixtures must remain separately labelled.

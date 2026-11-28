@@ -20,6 +20,7 @@ from stagingnextgenearth.climate_ingestion import (
     ClimateProviderUnavailable,
 )
 from stagingnextgenearth.climate_persistence import persist_provider_measurements
+from stagingnextgenearth.core.config import get_settings
 from stagingnextgenearth.platform.models import (
     ClimateIngestionRun,
     ClimateObservation,
@@ -85,16 +86,10 @@ def _provider_cooldown_details(
 
 
 @asynccontextmanager
-async def _provider_ingestion_guard(
-    session: AsyncSession, provider_id: str
-) -> AsyncIterator[None]:
+async def _provider_ingestion_guard(session: AsyncSession, provider_id: str) -> AsyncIterator[None]:
     """Serialize CHIRPS requests across API instances using a PostgreSQL advisory lock."""
     engine = session.bind
-    if (
-        provider_id != "chirps-v3"
-        or engine is None
-        or engine.dialect.name != "postgresql"
-    ):
+    if provider_id != "chirps-v3" or engine is None or engine.dialect.name != "postgresql":
         yield
         return
 
@@ -175,6 +170,10 @@ class ClimateProviderCooldownRead(BaseModel):
     reason: Literal["provider_block"] | None = None
 
 
+class ClimateIngestionQueueStatus(BaseModel):
+    enabled: bool
+
+
 class ClimateIngestionRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -195,6 +194,120 @@ class ClimateIngestionRead(BaseModel):
     pending_observations: int = 0
     verified_observations: int = 0
     rejected_observations: int = 0
+    attempt_count: int = 0
+    max_attempts: int = 3
+    next_attempt_at: datetime | None = None
+
+
+@router.get("/queue/status", response_model=ClimateIngestionQueueStatus)
+async def get_climate_ingestion_queue_status(
+    organization_id: str,
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ClimateIngestionQueueStatus:
+    """Report whether this deployment has explicitly enabled durable ingestion."""
+    if not await membership_has_any_role(
+        session, membership, _INGEST_ROLES | {"executive", "founder", "programme_manager"}
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Climate ingestion access is not permitted")
+    return ClimateIngestionQueueStatus(enabled=get_settings().climate_ingestion_queue_enabled)
+
+
+@router.post(
+    "/queue",
+    response_model=ClimateIngestionRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def queue_climate_ingestion(
+    organization_id: str,
+    body: ClimateIngestionCreate,
+    principal: Annotated[Principal, Depends(get_current_principal)],
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ClimateIngestionRead:
+    """Queue a provider retrieval for a separately deployed climate worker."""
+    if not await membership_has_any_role(session, membership, _INGEST_ROLES):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Climate ingestion requires an administrator or researcher role",
+        )
+    if not get_settings().climate_ingestion_queue_enabled:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Durable climate ingestion is not enabled on this deployment. "
+            "Use the bounded ingestion workflow until a worker is provisioned.",
+        )
+    try:
+        request = ClimateProviderRequest(
+            start=body.start,
+            end=body.end,
+            point=body.point,
+            area=body.area,
+        )
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+    provider = _provider_for(body)
+    if provider is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The selected climate provider is not enabled on this deployment",
+        )
+    requested_area = (
+        {
+            **request.area.model_dump(),
+            **({"label": body.area_label.strip()} if body.area_label else {}),
+            **({"product_variant": body.chirps_variant} if body.provider == "chirps-v3" else {}),
+        }
+        if request.area is not None
+        else {
+            "point": request.point.model_dump(),
+            **({"product_variant": body.chirps_variant} if body.provider == "chirps-v3" else {}),
+        }
+        if request.point is not None
+        else None
+    )
+    run = ClimateIngestionRun(
+        organization_id=organization_id,
+        provider_id=provider.provider_id,
+        source_name=provider.source_name,
+        licence=provider.licence,
+        requested_start=request.start,
+        requested_end=request.end,
+        requested_area=requested_area,
+        request_payload=body.model_dump(mode="json"),
+        status="queued",
+        attempt_count=0,
+        max_attempts=3,
+        started_by=principal.user_id,
+    )
+    session.add(run)
+    await session.commit()
+    await session.refresh(run)
+    return ClimateIngestionRead.model_validate(run)
+
+
+@router.get("/jobs/{run_id}", response_model=ClimateIngestionRead)
+async def get_climate_ingestion_job(
+    organization_id: str,
+    run_id: str,
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ClimateIngestionRead:
+    """Read one queued or completed ingestion job within the current tenant."""
+    if not await membership_has_any_role(
+        session, membership, _INGEST_ROLES | {"executive", "founder", "programme_manager"}
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Climate ingestion access is not permitted")
+    run = await session.scalar(
+        select(ClimateIngestionRun).where(
+            ClimateIngestionRun.id == run_id,
+            ClimateIngestionRun.organization_id == organization_id,
+        )
+    )
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Climate ingestion job not found")
+    return ClimateIngestionRead.model_validate(run)
 
 
 @router.get("/cooldown", response_model=ClimateProviderCooldownRead)
