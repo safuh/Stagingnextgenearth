@@ -286,7 +286,7 @@ Local integration coverage now exercises the no-data state, current activity, re
 ## Next delivery milestones
 
 - **M173 — Identity and secure onboarding:** implementation branch `feat/identity-lifecycle-m173`; provider configuration and live acceptance remain open. See [IDENTITY_OPERATIONS.md](IDENTITY_OPERATIONS.md).
-- **M174 — Partner and funder lifecycle:** local implementation is complete for scoped access, governance, agreements and funder reporting; full-suite, CI and staging acceptance remain.
+- **M174 — Partner and funder lifecycle:** implementation, six-job CI and staging deployment are complete on staging commit `2c516d3`; authenticated partner/funder acceptance with real accounts remains.
 - **M175 — Research integrations and climate intelligence:** continue provider-backed discovery, governed ingestion, reproducibility, regional products and evidence-linked public reporting.
 
 ## M174 — Partner and funder lifecycle
@@ -307,8 +307,12 @@ accepted. Migration 0074 has passed PostgreSQL/PostGIS upgrade, downgrade and
 re-upgrade. Focused worker/API/provider persistence and public-release regression tests pass
 (41 tests); Ruff, MyPy, frontend typecheck/lint/unit tests and the Next.js
 production build pass. The first full backend run had 334 passes and four skips,
-with one raw-SQL fixture default failure; the affected test now passes after
-adding server-side model defaults. A final full-suite rerun and GitHub CI remain.
+with one raw-SQL fixture default failure; the affected test passed after
+adding server-side model defaults. The final GitHub Actions matrix passed all
+six jobs on Python 3.11, 3.12 and 3.13, geospatial, operations scripts and web.
+PR #178 merged to main as `b1282dc`; both Render services now run staging
+commit `2c516d3`, and migration 0074 is applied. Queue mode remains disabled
+until a dedicated Background Worker is separately provisioned and accepted.
 
 The next research-intelligence increments will extend scholarly discovery
 beyond OpenAlex (Crossref reconciliation and curated source discovery), make
