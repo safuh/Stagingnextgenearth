@@ -79,7 +79,7 @@ class Membership(Base):
         UniqueConstraint("organization_id", "user_id", name="uq_membership_org_user"),
         CheckConstraint(
             "role IN ('admin', 'founder', 'executive', 'programme_manager', 'researcher', "
-            "'youth_volunteer', 'employee', 'institutional_partner', 'learner')",
+            "'youth_volunteer', 'employee', 'institutional_partner', 'funder', 'learner')",
             name="ck_membership_role",
         ),
         CheckConstraint(
@@ -118,7 +118,7 @@ class MembershipRole(Base):
         CheckConstraint(
             "role IN ('admin', 'founder', 'executive', 'programme_manager', "
             "'researcher', 'youth_volunteer', 'employee', "
-            "'institutional_partner', 'learner')",
+            "'institutional_partner', 'funder', 'learner')",
             name="ck_membership_role_assignment",
         ),
         Index("ix_membership_roles_membership_role", "membership_id", "role"),
@@ -919,6 +919,125 @@ class LearningCourse(Base):
     )
 
 
+class LearningCohort(Base):
+    """Tenant-scoped programme intake grouping for course enrolments."""
+
+    __tablename__ = "learning_cohorts"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "code", name="uq_learning_cohort_org_code"),
+        CheckConstraint(
+            "status IN ('draft', 'open', 'active', 'completed', 'archived')",
+            name="ck_learning_cohort_status",
+        ),
+        CheckConstraint(
+            "capacity IS NULL OR capacity > 0",
+            name="ck_learning_cohort_capacity",
+        ),
+        CheckConstraint(
+            "start_date IS NULL OR end_date IS NULL OR start_date <= end_date",
+            name="ck_learning_cohort_dates",
+        ),
+        CheckConstraint(
+            "inactivity_threshold_days BETWEEN 1 AND 90",
+            name="ck_learning_cohort_inactivity_threshold",
+        ),
+        CheckConstraint(
+            "absence_threshold BETWEEN 1 AND 20",
+            name="ck_learning_cohort_absence_threshold",
+        ),
+        CheckConstraint(
+            "absence_window_days BETWEEN 7 AND 90",
+            name="ck_learning_cohort_absence_window",
+        ),
+        CheckConstraint(
+            "overdue_grace_days BETWEEN 0 AND 30",
+            name="ck_learning_cohort_overdue_grace_days",
+        ),
+        Index("ix_learning_cohorts_org_status", "organization_id", "status"),
+        Index("ix_learning_cohorts_programme", "programme_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    programme_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("programmes.id", ondelete="CASCADE"), nullable=False
+    )
+    code: Mapped[str] = mapped_column(String(80), nullable=False)
+    title: Mapped[str] = mapped_column(String(180), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    capacity: Mapped[int | None] = mapped_column(nullable=True)
+    inactivity_threshold_days: Mapped[int] = mapped_column(
+        nullable=False, default=14, server_default="14"
+    )
+    absence_threshold: Mapped[int] = mapped_column(
+        nullable=False, default=2, server_default="2"
+    )
+    absence_window_days: Mapped[int] = mapped_column(
+        nullable=False, default=30, server_default="30"
+    )
+    overdue_grace_days: Mapped[int] = mapped_column(
+        nullable=False, default=2, server_default="2"
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
+    created_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class LearningIntervention(Base):
+    """Staff-owned follow-up action linked to a cohort enrolment."""
+
+    __tablename__ = "learning_interventions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'resolved', 'cancelled')",
+            name="ck_learning_intervention_status",
+        ),
+        CheckConstraint("length(note) > 0", name="ck_learning_intervention_note"),
+        Index("ix_learning_interventions_org_status_due", "organization_id", "status", "due_date"),
+        Index("ix_learning_interventions_cohort_status", "cohort_id", "status"),
+        Index("ix_learning_interventions_enrollment", "enrollment_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    cohort_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("learning_cohorts.id", ondelete="CASCADE"), nullable=False
+    )
+    enrollment_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("learning_enrollments.id", ondelete="CASCADE"), nullable=False
+    )
+    assigned_to: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open")
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
 class LearningModule(Base):
     """Ordered course module."""
 
@@ -997,10 +1116,14 @@ class LearningEnrollment(Base):
                         name="ck_learning_enrollment_progress"),
         Index("ix_learning_enrollments_course_status", "course_id", "status"),
         Index("ix_learning_enrollments_learner_status", "learner_id", "status"),
+        Index("ix_learning_enrollments_cohort_id", "cohort_id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     course_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("learning_courses.id", ondelete="CASCADE"), nullable=False
+    )
+    cohort_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("learning_cohorts.id", ondelete="SET NULL"), nullable=True
     )
     learner_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
@@ -1224,14 +1347,17 @@ class OrganizationAuditEvent(Base):
     __tablename__ = "organization_audit_events"
     __table_args__ = (
         CheckConstraint(
-            "action IN ('membership.invited', 'membership.invitation_accepted', "
+            "action IN ('organization.created', 'membership.invited', 'membership.invitation_accepted', "
             "'membership.role_changed', 'membership.roles_changed', 'membership.status_changed', "
             "'organization.ownership_transferred', "
             "'volunteer_application.decided', 'employment_application.decided', "
             "'learning.mentorship.status_changed', 'climate.observation.reviewed', "
             "'research.study.status_changed', 'research.protocol.version_created', "
             "'research.protocol.submitted', 'research.protocol.reviewed', "
-            "'research.ethics.review_recorded')",
+            "'research.ethics.review_recorded', 'learning.cohort.created', "
+            "'learning.cohort.updated', 'learning.enrollment.cohort_assigned', "
+            "'learning.enrollment.cohort_unassigned', 'learning.intervention.created', "
+            "'learning.intervention.updated', 'learning.intervention.resolved', 'learning.intervention.cancelled')",
             name="ck_organization_audit_event_action",
         ),
         Index(
@@ -1823,6 +1949,41 @@ class InstitutionalPartner(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
 
+class PartnerMembershipAccess(Base):
+    """Explicit link between an organisation member and one external partner record."""
+
+    __tablename__ = "partner_membership_access"
+    __table_args__ = (
+        UniqueConstraint(
+            "membership_id", "partner_id", name="uq_partner_membership_access"
+        ),
+        CheckConstraint(
+            "status IN ('active','revoked')", name="ck_partner_membership_access_status"
+        ),
+        Index("ix_partner_membership_access_org_member", "organization_id", "membership_id", "status"),
+        Index("ix_partner_membership_access_org_partner", "organization_id", "partner_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False
+    )
+    membership_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("organization_memberships.id", ondelete="CASCADE"), nullable=False
+    )
+    partner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("institutional_partners.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    created_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class InstitutionalPartnerContact(Base):
     """Private partner liaison record with explicit contact permission tracking."""
     __tablename__ = "institutional_partner_contacts"
@@ -1842,6 +2003,78 @@ class InstitutionalPartnerContact(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
     created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     updated_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class PartnerDueDiligenceReview(Base):
+    """Auditable partner screening and periodic due-diligence review."""
+
+    __tablename__ = "partner_due_diligence_reviews"
+    __table_args__ = (
+        CheckConstraint(
+            "review_type IN ('legal_registration','sanctions_screening','safeguarding','data_protection','financial_controls','references','other')",
+            name="ck_partner_due_diligence_type",
+        ),
+        CheckConstraint(
+            "status IN ('pending','passed','failed','remediation_required')",
+            name="ck_partner_due_diligence_status",
+        ),
+        Index("ix_partner_due_diligence_partner_time", "organization_id", "partner_id", "updated_at"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    partner_id: Mapped[str] = mapped_column(String(36), ForeignKey("institutional_partners.id", ondelete="CASCADE"), nullable=False)
+    review_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    findings: Mapped[str | None] = mapped_column(Text)
+    evidence_reference: Mapped[str | None] = mapped_column(String(500))
+    reviewed_by: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_review_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class PartnerAgreement(Base):
+    """Versioned agreement metadata and approval/signature lifecycle."""
+
+    __tablename__ = "partner_agreements"
+    __table_args__ = (
+        CheckConstraint(
+            "agreement_type IN ('memorandum_of_understanding','grant_agreement','service_agreement','data_sharing','research_collaboration','other')",
+            name="ck_partner_agreement_type",
+        ),
+        CheckConstraint(
+            "status IN ('draft','review','approved','signed','active','expired','terminated')",
+            name="ck_partner_agreement_status",
+        ),
+        CheckConstraint("value IS NULL OR value >= 0", name="ck_partner_agreement_value"),
+        CheckConstraint("currency IS NULL OR length(currency) = 3", name="ck_partner_agreement_currency"),
+        CheckConstraint("end_date IS NULL OR start_date IS NULL OR end_date >= start_date", name="ck_partner_agreement_date_order"),
+        UniqueConstraint("organization_id", "reference", name="uq_partner_agreement_reference"),
+        Index("ix_partner_agreements_partner_status", "organization_id", "partner_id", "status"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    partner_id: Mapped[str] = mapped_column(String(36), ForeignKey("institutional_partners.id", ondelete="CASCADE"), nullable=False)
+    agreement_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    reference: Mapped[str] = mapped_column(String(120), nullable=False)
+    title: Mapped[str] = mapped_column(String(240), nullable=False)
+    scope: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
+    currency: Mapped[str | None] = mapped_column(String(3))
+    value: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    document_reference: Mapped[str | None] = mapped_column(String(500))
+    approved_by: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
@@ -1868,7 +2101,7 @@ class PublicContentEntry(Base):
     __tablename__ = "public_content_entries"
     __table_args__ = (
         UniqueConstraint("organization_id", "content_type", "slug", name="uq_public_content_slug"),
-        CheckConstraint("content_type IN ('page','programme','training_track','initiative','research_area','impact_metric','publication')", name="ck_public_content_type"),
+        CheckConstraint("content_type IN ('page','programme','training_track','initiative','research_area','impact_metric','publication','climate_insight')", name="ck_public_content_type"),
         CheckConstraint("publication_state IN ('draft','review','approved','published','archived')", name="ck_public_content_state"),
         Index("ix_public_content_org_state", "organization_id", "publication_state"),
     )

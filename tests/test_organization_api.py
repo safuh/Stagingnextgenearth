@@ -54,6 +54,16 @@ def test_organization_requires_authentication(client: TestClient) -> None:
     assert response.status_code == 401
 
 
+def test_organization_name_must_contain_non_whitespace_characters(client: TestClient) -> None:
+    token = register_and_login(client, "blank-org@example.org")
+    response = client.post(
+        "/api/organizations",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"name": "   ", "slug": "blank-organisation"},
+    )
+    assert response.status_code == 422
+
+
 def test_creator_becomes_admin_and_can_manage_programmes(client: TestClient) -> None:
     token = register_and_login(client, "admin@example.org")
     headers = {"Authorization": f"Bearer {token}"}
@@ -67,9 +77,32 @@ def test_creator_becomes_admin_and_can_manage_programmes(client: TestClient) -> 
     organization = created.json()
     assert organization["country_code"] == "KE"
 
+    duplicate_slug = client.post(
+        "/api/organizations",
+        headers=headers,
+        json={"name": "Another Research Group", "slug": "nextgen-for-earth"},
+    )
+    assert duplicate_slug.status_code == 409
+
     listed = client.get("/api/organizations", headers=headers)
     assert listed.status_code == 200
     assert [item["id"] for item in listed.json()] == [organization["id"]]
+
+    audit = client.get(
+        f"/api/organizations/{organization['id']}/audit-events",
+        headers=headers,
+    )
+    assert audit.status_code == 200
+    creation_event = next(
+        event for event in audit.json() if event["action"] == "organization.created"
+    )
+    assert creation_event["actor_user_id"] == creation_event["subject_user_id"]
+    assert creation_event["changes"] == {
+        "name": "NextGen for Earth",
+        "slug": "nextgen-for-earth",
+        "country_code": "KE",
+        "creator_role": "admin",
+    }
 
     programme = client.post(
         f"/api/organizations/{organization['id']}/programmes",
@@ -282,7 +315,6 @@ def test_climate_observation_rejects_timezone_naive_timestamps(client: TestClien
         },
     )
     assert response.status_code == 422
-
 
 
 def test_climate_observation_requires_independent_quality_review(client: TestClient) -> None:
@@ -601,9 +633,7 @@ def test_dataset_file_upload_is_private_and_quarantined_until_scanned(
         def create_upload_form(
             self, *, key: str, content_type: str, max_bytes: int, expires_seconds: int
         ) -> SimpleNamespace:
-            self.objects[key] = SimpleNamespace(
-                size_bytes=24, content_type=content_type
-            )
+            self.objects[key] = SimpleNamespace(size_bytes=24, content_type=content_type)
             return SimpleNamespace(
                 url="https://storage.example.test/private-upload",
                 fields={"key": key, "Content-Type": content_type},
@@ -727,7 +757,6 @@ def test_dataset_file_upload_rejects_storage_size_mismatch(client: TestClient) -
     assert files.json()[0]["sha256_hex"] is None
 
 
-
 def test_dataset_file_scanner_controls_release_and_records_checksum(
     client: TestClient,
 ) -> None:
@@ -809,9 +838,7 @@ def test_dataset_file_scanner_controls_release_and_records_checksum(
     assert clean_result.status_code == 200
     assert clean_result.json()["status"] == "available"
     assert clean_result.json()["scan_status"] == "clean"
-    assert clean_result.json()["sha256_hex"] == hashlib.sha256(
-        b"trusted research data"
-    ).hexdigest()
+    assert clean_result.json()["sha256_hex"] == hashlib.sha256(b"trusted research data").hexdigest()
 
     download = client.post(
         f"{base}/files/{clean_intent.json()['file_id']}/download",
@@ -950,10 +977,7 @@ def test_study_collaborator_requires_active_same_organisation_member(
         headers=lead_headers,
         json={"title": "Restricted collaboration"},
     ).json()
-    base = (
-        f"/api/organizations/{organization['id']}/research-studies/"
-        f"{study['id']}/collaborators"
-    )
+    base = f"/api/organizations/{organization['id']}/research-studies/{study['id']}/collaborators"
 
     not_member = client.post(
         base,
@@ -963,8 +987,7 @@ def test_study_collaborator_requires_active_same_organisation_member(
     assert not_member.status_code == 404
 
     cross_tenant = client.get(
-        f"/api/organizations/not-the-organisation/research-studies/"
-        f"{study['id']}/collaborators",
+        f"/api/organizations/not-the-organisation/research-studies/{study['id']}/collaborators",
         headers=outsider_headers,
     )
     assert cross_tenant.status_code == 404
@@ -1050,13 +1073,8 @@ def test_membership_role_and_status_changes_preserve_owner_and_admin_access(
         headers=owner_headers,
     )
     assert memberships.status_code == 200
-    assert any(
-        item["identifier"] == "membership-user@example.org"
-        for item in memberships.json()
-    )
-    owner_membership = next(
-        item for item in memberships.json() if item["role"] == "admin"
-    )
+    assert any(item["identifier"] == "membership-user@example.org" for item in memberships.json())
+    owner_membership = next(item for item in memberships.json() if item["role"] == "admin")
     # The organisation owner cannot be demoted or suspended before ownership transfer.
     owner_demotion = client.patch(
         f"/api/organizations/{organization_id}/memberships/{owner_membership['id']}/role",
@@ -1102,8 +1120,7 @@ def test_organisation_owner_can_transfer_ownership_atomically(client: TestClient
     assert invitation.status_code == 201
     successor_membership_id = invitation.json()["id"]
     accepted = client.post(
-        f"/api/organizations/{organisation_id}/memberships/"
-        f"{successor_membership_id}/accept",
+        f"/api/organizations/{organisation_id}/memberships/{successor_membership_id}/accept",
         headers=successor_headers,
     )
     assert accepted.status_code == 200
@@ -1120,9 +1137,7 @@ def test_organisation_owner_can_transfer_ownership_atomically(client: TestClient
         headers=owner_headers,
     )
     old_owner_membership_id = next(
-        item["id"]
-        for item in owner_memberships.json()
-        if item["role"] == "admin"
+        item["id"] for item in owner_memberships.json() if item["role"] == "admin"
     )
 
     transfer = client.post(
@@ -1163,7 +1178,6 @@ def test_organisation_owner_can_transfer_ownership_atomically(client: TestClient
     assert repeated.status_code == 403
 
 
-
 def test_administration_summary_is_visible_only_to_administrators(client: TestClient) -> None:
     owner_token = register_and_login(client, "summary-owner@example.org")
     member_token = register_and_login(client, "summary-member@example.org")
@@ -1182,8 +1196,7 @@ def test_administration_summary_is_visible_only_to_administrators(client: TestCl
     )
     assert invitation.status_code == 201
     accepted = client.post(
-        f"/api/organizations/{organization_id}/memberships/"
-        f"{invitation.json()['id']}/accept",
+        f"/api/organizations/{organization_id}/memberships/{invitation.json()['id']}/accept",
         headers=member_headers,
     )
     assert accepted.status_code == 200
@@ -1253,6 +1266,7 @@ def test_administration_summary_is_visible_only_to_administrators(client: TestCl
         "pending_directory_reviews": 1,
     }
 
+
 def test_owner_can_manage_secondary_membership_roles_without_primary_role_drift(
     client: TestClient,
 ) -> None:
@@ -1282,7 +1296,7 @@ def test_owner_can_manage_secondary_membership_roles_without_primary_role_drift(
     assigned = client.patch(
         f"/api/organizations/{organization_id}/memberships/{membership_id}/roles",
         headers=owner_headers,
-        json={"roles": ["employee", "researcher", "institutional_partner"]},
+        json={"roles": ["employee", "researcher", "institutional_partner", "funder"]},
     )
     assert assigned.status_code == 200
     assert assigned.json()["role"] == "employee"
@@ -1290,6 +1304,7 @@ def test_owner_can_manage_secondary_membership_roles_without_primary_role_drift(
         "employee",
         "researcher",
         "institutional_partner",
+        "funder",
     }
 
     forbidden_elevation = client.patch(
@@ -1311,10 +1326,7 @@ def test_owner_can_manage_secondary_membership_roles_without_primary_role_drift(
         headers=owner_headers,
     )
     assert audit.status_code == 200
-    assert any(
-        event["action"] == "membership.roles_changed"
-        for event in audit.json()
-    )
+    assert any(event["action"] == "membership.roles_changed" for event in audit.json())
 
     # Secondary administrator grants must be honoured by governance endpoints too.
     elevated = client.patch(

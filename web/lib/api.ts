@@ -21,12 +21,33 @@ export interface AuthenticationMembership {
 export interface AuthenticationContext {
   user_id: string;
   identifier: string;
+  email_verified: boolean;
   memberships: AuthenticationMembership[];
 }
 
 export interface ApiError {
   detail?: string;
   message?: string;
+}
+
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
+
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, Math.ceil(seconds));
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return undefined;
+  return Math.max(0, Math.ceil((timestamp - Date.now()) / 1000));
 }
 
 // Authentication cookies are HttpOnly and are deliberately inaccessible to JavaScript.
@@ -73,7 +94,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       // Keep the status-based message when the response is not JSON.
     }
-    throw new Error(message);
+    throw new ApiRequestError(
+      message,
+      response.status,
+      parseRetryAfter(response.headers.get("retry-after")),
+    );
   }
 
   if (response.status === 204) return undefined as T;
@@ -150,4 +175,35 @@ export async function apiPut<T>(path: string, body: unknown): Promise<T> {
 
 export async function apiDelete<T>(path: string): Promise<T> {
   return request<T>(path, { method: "DELETE" });
+}
+
+
+type RevalidatedValue = { etag: string; value: unknown };
+const publicGetCache = new Map<string, RevalidatedValue>();
+
+/** Revalidate a public GET using its ETag; reuse the cached representation on 304. */
+export async function apiGetRevalidated<T>(path: string): Promise<T> {
+  const cached = publicGetCache.get(path);
+  const headers = new Headers({ Accept: "application/json" });
+  if (cached) headers.set("If-None-Match", cached.etag);
+  const response = await fetch(`/api/backend${path}`, {
+    method: "GET", headers, credentials: "same-origin", cache: "no-store",
+  });
+  if (response.status === 304) {
+    if (!cached) throw new Error("Received a 304 response without a cached representation.");
+    return cached.value as T;
+  }
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = (await response.json()) as ApiError;
+      message = body.detail ?? body.message ?? message;
+    } catch { /* retain status-based message */ }
+    throw new Error(message);
+  }
+  const value = (await response.json()) as T;
+  const etag = response.headers.get("ETag");
+  if (etag) publicGetCache.set(path, { etag, value });
+  else publicGetCache.delete(path);
+  return value;
 }

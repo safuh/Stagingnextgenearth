@@ -20,6 +20,7 @@ from stagingnextgenearth.platform.models import (
     InstitutionalPartner,
     Membership,
     Programme,
+    ProgrammeDeliverable,
 )
 
 from .dependencies import (
@@ -29,6 +30,7 @@ from .dependencies import (
     membership_has_any_role,
     require_membership,
 )
+from .partner_access import partner_records_for_membership
 
 router = APIRouter(tags=["funding-management"])
 _ADMIN_ROLES = {"admin", "founder", "executive"}
@@ -203,6 +205,52 @@ class LedgerEntryRead(BaseModel):
     description: str
     entered_by: str
     created_at: object
+
+
+class FunderBudgetLineSummary(BaseModel):
+    id: str
+    name: str
+    programme_id: str | None
+    currency: str
+    budget_amount: Decimal
+    expenditure_amount: Decimal
+    remaining_amount: Decimal
+
+
+class FunderDeliverableSummary(BaseModel):
+    id: str
+    programme_id: str
+    programme_title: str
+    title: str
+    due_date: date | None
+    status: str
+    submitted_at: object | None
+    reviewed_at: object | None
+
+
+class FunderAwardSummary(BaseModel):
+    id: str
+    title: str
+    award_reference: str | None
+    currency: str
+    award_amount: Decimal
+    status: str
+    start_date: date | None
+    end_date: date | None
+    reporting_deadline: date | None
+    pledged_amount: Decimal
+    committed_amount: Decimal
+    expenditure_amount: Decimal
+    budgeted_amount: Decimal
+    unallocated_amount: Decimal
+    budget_lines: list[FunderBudgetLineSummary]
+    deliverables: list[FunderDeliverableSummary]
+
+
+class FunderPortalReport(BaseModel):
+    partner_id: str
+    partner_name: str
+    awards: list[FunderAwardSummary]
 
 
 class FundingSummary(BaseModel):
@@ -386,10 +434,13 @@ async def create_award(
             select(InstitutionalPartner).where(
                 InstitutionalPartner.id == body.partner_id,
                 InstitutionalPartner.organization_id == organization_id,
+                InstitutionalPartner.partner_type == "funder",
+                InstitutionalPartner.relationship_status == "active",
+                InstitutionalPartner.verification_state == "verified",
             )
         )
         if partner is None:
-            raise HTTPException(404, "Institutional partner not found")
+            raise HTTPException(404, "Verified active funder not found in this organisation")
     row = FundingAward(
         organization_id=organization_id,
         opportunity_id=body.opportunity_id,
@@ -865,3 +916,233 @@ async def funding_audit_events(
         }
         for row in rows.all()
     ]
+
+
+@router.get(
+    "/organizations/{organization_id}/funding/partner-report",
+    response_model=list[FunderPortalReport],
+)
+async def get_funder_portal_report(
+    organization_id: str,
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> list[FunderPortalReport]:
+    """Expose only approved awards linked to the authenticated funder's own partner record."""
+    partners = await partner_records_for_membership(
+        session, membership, organization_id, required_role="funder"
+    )
+    if not partners:
+        raise HTTPException(403, "No active funder access grant exists")
+    partner_ids = [partner.id for partner in partners]
+    awards = await session.scalars(
+        select(FundingAward)
+        .where(
+            FundingAward.organization_id == organization_id,
+            FundingAward.partner_id.in_(partner_ids),
+            FundingAward.status != "draft",
+        )
+        .order_by(FundingAward.reporting_deadline.asc().nullslast(), FundingAward.created_at.desc())
+        .limit(500)
+    )
+    all_awards = awards.all()
+    reports: list[FunderPortalReport] = []
+    for partner in partners:
+        partner_awards = [award for award in all_awards if award.partner_id == partner.id]
+        award_summaries: list[FunderAwardSummary] = []
+        for award in partner_awards:
+            ledger_rows = await session.scalars(
+                select(FundingLedgerEntry).where(
+                    FundingLedgerEntry.organization_id == organization_id,
+                    FundingLedgerEntry.award_id == award.id,
+                )
+            )
+            ledger = ledger_rows.all()
+            totals = {
+                entry_type: sum(
+                    (entry.amount for entry in ledger if entry.entry_type == entry_type),
+                    Decimal("0.00"),
+                )
+                for entry_type in ("pledge", "commitment", "expenditure")
+            }
+            budget_rows = await session.scalars(
+                select(FundingBudgetLine)
+                .where(
+                    FundingBudgetLine.organization_id == organization_id,
+                    FundingBudgetLine.award_id == award.id,
+                )
+                .order_by(FundingBudgetLine.name)
+            )
+            budget_lines: list[FunderBudgetLineSummary] = []
+            budgeted = Decimal("0.00")
+            all_budget_lines = budget_rows.all()
+            for line in all_budget_lines:
+                spent = sum(
+                    (
+                        entry.amount
+                        for entry in ledger
+                        if entry.entry_type == "expenditure" and entry.budget_line_id == line.id
+                    ),
+                    Decimal("0.00"),
+                )
+                budgeted += line.budget_amount
+                budget_lines.append(
+                    FunderBudgetLineSummary(
+                        id=line.id,
+                        name=line.name,
+                        programme_id=line.programme_id,
+                        currency=award.currency,
+                        budget_amount=line.budget_amount,
+                        expenditure_amount=spent,
+                        remaining_amount=line.budget_amount - spent,
+                    )
+                )
+            programme_ids = {
+                line.programme_id for line in all_budget_lines if line.programme_id is not None
+            }
+            deliverables: list[FunderDeliverableSummary] = []
+            if programme_ids:
+                deliverable_rows = await session.execute(
+                    select(ProgrammeDeliverable, Programme)
+                    .join(Programme, Programme.id == ProgrammeDeliverable.programme_id)
+                    .where(
+                        ProgrammeDeliverable.organization_id == organization_id,
+                        ProgrammeDeliverable.programme_id.in_(programme_ids),
+                        Programme.organization_id == organization_id,
+                    )
+                    .order_by(ProgrammeDeliverable.due_date, ProgrammeDeliverable.created_at)
+                    .limit(500)
+                )
+                deliverables = [
+                    FunderDeliverableSummary(
+                        id=deliverable.id,
+                        programme_id=deliverable.programme_id,
+                        programme_title=programme.title,
+                        title=deliverable.title,
+                        due_date=deliverable.due_date,
+                        status=deliverable.status,
+                        submitted_at=deliverable.submitted_at,
+                        reviewed_at=deliverable.reviewed_at,
+                    )
+                    for deliverable, programme in deliverable_rows.all()
+                ]
+            award_summaries.append(
+                FunderAwardSummary(
+                    id=award.id,
+                    title=award.title,
+                    award_reference=award.award_reference,
+                    currency=award.currency,
+                    award_amount=award.award_amount,
+                    status=award.status,
+                    start_date=award.start_date,
+                    end_date=award.end_date,
+                    reporting_deadline=award.reporting_deadline,
+                    pledged_amount=totals["pledge"],
+                    committed_amount=totals["commitment"],
+                    expenditure_amount=totals["expenditure"],
+                    budgeted_amount=budgeted,
+                    unallocated_amount=award.award_amount - budgeted,
+                    budget_lines=budget_lines,
+                    deliverables=deliverables,
+                )
+            )
+        reports.append(
+            FunderPortalReport(
+                partner_id=partner.id,
+                partner_name=partner.name,
+                awards=award_summaries,
+            )
+        )
+    return reports
+
+
+@router.get("/organizations/{organization_id}/funding/partner-report.csv")
+async def export_funder_portal_report(
+    organization_id: str,
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> Response:
+    """Export only the authenticated funder's linked, non-draft awards and reportable detail."""
+    reports = await get_funder_portal_report(organization_id, membership, session)
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "record_type",
+            "partner",
+            "award_reference",
+            "award_title",
+            "status",
+            "currency",
+            "award_amount",
+            "pledged",
+            "committed",
+            "expenditure",
+            "budgeted",
+            "unallocated",
+            "budget_line",
+            "budget_line_amount",
+            "budget_line_expenditure",
+            "budget_line_remaining",
+            "programme",
+            "deliverable",
+            "deliverable_status",
+            "due_date",
+        ]
+    )
+    for partner in reports:
+        for award in partner.awards:
+            base = [
+                partner.partner_name,
+                award.award_reference,
+                award.title,
+                award.status,
+                award.currency,
+                award.award_amount,
+                award.pledged_amount,
+                award.committed_amount,
+                award.expenditure_amount,
+                award.budgeted_amount,
+                award.unallocated_amount,
+            ]
+            if not award.budget_lines and not award.deliverables:
+                writer.writerow(
+                    ["award", *[_csv_cell(value) for value in base], "", "", "", "", "", "", "", ""]
+                )
+            for line in award.budget_lines:
+                writer.writerow(
+                    [
+                        "budget_line",
+                        *[_csv_cell(value) for value in base],
+                        _csv_cell(line.name),
+                        _csv_cell(line.budget_amount),
+                        _csv_cell(line.expenditure_amount),
+                        _csv_cell(line.remaining_amount),
+                        "",
+                        "",
+                        "",
+                        "",
+                    ]
+                )
+            for item in award.deliverables:
+                writer.writerow(
+                    [
+                        "deliverable",
+                        *[_csv_cell(value) for value in base],
+                        "",
+                        "",
+                        "",
+                        "",
+                        _csv_cell(item.programme_title),
+                        _csv_cell(item.title),
+                        _csv_cell(item.status),
+                        _csv_cell(item.due_date),
+                    ]
+                )
+    return Response(
+        content="\ufeff" + buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="funder-portfolio-report.csv"',
+            "Cache-Control": "private, no-store",
+        },
+    )

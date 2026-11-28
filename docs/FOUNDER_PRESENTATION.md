@@ -1,65 +1,163 @@
-# NextGen for Earth — Founder Presentation
+# NextGen For Earth — Founder and Partner Presentation
 
-**From a public website to a connected climate-action operating platform**  
-Prepared for founder and leadership review · 25 November 2026
+**From a public website to a connected organisational operating platform**  
+**Status snapshot:** 28 November 2026  
+**Audience:** Founder, board, programme leadership, institutional partners and funders
 
 ## 1. The opportunity
-NextGen for Earth already communicates a clear mission: training Africa’s next generation of climate scientists and translating research into community action. Its public website describes research capacity building, healthcare worker training, youth climate stewardship, Indigenous knowledge transfer, research publications, institutional relationships, fundraising priorities, field activity, team members and regional ambassadors. The opportunity is to connect that public story to the operational systems that deliver it.
 
-## 2. What the current website tells us
-The current public site presents four programme pillars; three recurring training tracks; a theory of change; 12 listed publications; an active climate-seasonality and ageing study in Busia and Kilifi; four funding propositions; safeguarding and PSEA commitments; nine named institutional/research partners; a field gallery; two videos; leadership, staff, mentors, ambassadors and mentees; testimonials; and contact/newsletter channels. Source: https://nextgenforearth.org/ (captured 25 November 2026).
+NextGen For Earth works across research capacity building, healthcare worker training, youth climate stewardship and Indigenous knowledge transfer. Its public presence communicates that mission, programmes, research activity, partnerships and impact claims. The opportunity is to connect that public story to the operational systems that coordinate delivery and preserve evidence.
 
-## 3. The proposed digital platform
-A single organisation workspace connected to a modern public-facing site. The public site explains the mission and publishes approved programmes, research, stories and opportunities. The workspace manages people and roles, partners, programmes, applications, training, learning progress, research records, climate data, field observations, CMS review and reporting.
+## 2. The proposition
 
-## 4. Programme portfolio
-- **Research Capacity Building:** weekly research methods, study design, systematic reviews, data collection and management, evidence synthesis, grant writing, ethics and safeguarding.
-- **Healthcare Worker Training:** monthly climate-health, heat, extreme-weather, service-delivery, resilience and mental-health learning.
-- **Youth Climate Stewardship:** climate literacy, environmental stewardship, tree planting/restoration, peer mentorship, community engagement and peer support.
-- **Indigenous Knowledge Transfer:** preserve and amplify traditional ecological knowledge for adaptation and resilience.
+One connected platform with two complementary surfaces:
 
-## 5. Research and knowledge
-The site lists 12 publications across climate and health, youth-inclusive climate research, maternal health, ageing, climate science and community engagement. The SENIORS study description focuses on climate seasonality and the health and wellbeing of older adults in Busia and Kilifi. The platform provides a structured place for study records, collaborators, protocols, ethics decisions, datasets, publications and climate observations.
+- **Public experience:** approved organisational story, programmes, research, people, partners, learning opportunities and evidence.
+- **Organisation workspace:** governed records and workflows for people, roles, programmes, activities, learning, research, climate data, partnerships, content and reporting.
 
-## 6. People and partnerships
-The public site names leadership, board/advisory members, mentors, employees, regional ambassadors and environmental mentees. The demo imports the published directory as source-attributed records, not as login accounts. Partner names are imported as website-listed relationships; verification remains pending until the organisation confirms the relationship and permissions.
+The objective is to establish one organisational source of truth, not to replace the organisation's mission or public identity.
 
-## 7. Impact and accountability
-The current website displays 100+ youth trained, 4,000+ children reached, 12 publications, 35+ youth mentored in systematic data synthesis and 40,000+ trees planted. These are **website-reported figures**, not independently audited platform metrics. The platform should preserve source, reporting period, methodology and evidence attachments for future validation.
+## 3. What is already implemented in the repository
 
-## 8. What the platform adds
-- One authoritative people directory with multiple roles and controlled membership access.
-- Programme catalogue, projects, activities, milestones and indicators.
-- Volunteer and employment applications, onboarding and safeguarding workflow.
-- Course, module, lesson, assessment, attendance, mentorship and certificate management.
-- Partner records, relationship owners, evidence and reporting.
-- Research governance, publication registry and climate-intelligence integrations.
-- Field data collection through ODK-compatible workflows.
-- CMS drafts, review, approval, publication and audit history.
-- Executive dashboards and exportable reports.
+The current feature branch contains substantial platform foundations:
 
-## 9. Demonstration journey
-1. Public landing page: mission, programmes, research, impact, gallery and contact.
-2. Founder workspace: organisation overview, governance, roles and audit history.
-3. People and partners: inspect imported source records and their review states.
-4. Programme operations: open a programme, create an activity and track a milestone.
-5. Learning: course catalogue, learner application, approval, lesson progress and assessment.
-6. Research and climate: study record, publication and climate-intelligence view.
-7. Field data: ODK form discovery, synthetic demo submission and sync history.
-8. CMS: edit a page, submit for review and publish with an independent reviewer.
+- FastAPI, PostgreSQL/PostGIS, Next.js, Docker and Render deployment architecture.
+- Organisation membership, roles, invitations, founder/admin governance and audit history.
+- People directory, partner registry, programme/project/activity and CMS foundations.
+- Research study and dataset records, proposal/protocol versioning, ethics review, collaborators, publication metadata, file quarantine/scanning, dataset review and reproducible analysis provenance.
+- OpenAlex publication discovery and metadata workflows.
+- NASA POWER and CHIRPS v3 climate ingestion adapters; Copernicus ERA5 adapter code with optional runtime requirements and CDS configuration.
+- Climate quality review, bounded spatial/time queries, descriptive statistics, coverage and anomaly workflows.
+- ODK Central connector and sync workflows; live acceptance requires a separately configured test Central project.
+- Learning course/module/lesson, enrolment, assessment, progress, mentorship, attendance and certificate foundations.
 
-## 10. Rollout proposal
-**Phase A — Confirm and configure:** approve content inventory, roles, data ownership, safeguarding and staging environment.  
-**Phase B — Import and validate:** load public website copy and media, reconcile people/partners/programmes, verify publication metadata and define impact indicators.  
-**Phase C — Pilot:** train a small group of administrators, programme leads, researchers and learner representatives; execute acceptance tests.  
-**Phase D — Launch:** production security review, backup/restore test, monitoring, DNS/HTTPS, staff onboarding and handover.
+This is a repository-level status statement. Live staging acceptance is a separate release gate.
 
-## 11. Decisions requested
-- Nominate a content and data owner for sign-off.
-- Confirm which team profiles and photographs may be reused.
-- Confirm institutional partner relationships and approved logos.
-- Confirm impact figures, periods and evidence.
-- Provide staging infrastructure and DNS/HTTPS ownership.
-- Approve a pilot cohort and acceptance criteria.
+## 4. Research and climate intelligence — first product priority
 
-**Positioning:** The proposal is not to replace the organisation’s mission or public identity. It is to give that mission an operational platform: one connected place to coordinate people, programmes, research, learning, partners and evidence of impact.
+The research workspace is being developed as an end-to-end evidence workflow:
+
+**Discover → create study → plan → protocol and ethics review → collect/register data → quality review → analyse → publish → report.**
+
+The demo begins with the 12 source-attributed publication listings already shown on the public website. The research workspace preserves each listing's author string, journal/venue, year and DOI, with search plus year and clearly labelled editorial-topic filters. Editorial topic tags are classifications for catalogue discovery, not source-reported keywords. These imported references remain distinct from organisation-owned study records. External scholarly metadata can enrich them through OpenAlex with explicit field selection and provenance. Researchers can create new studies and retain them as concepts until the required governance gates are met.
+
+Climate intelligence is not limited to manually entered observations. The current architecture includes NASA POWER and CHIRPS v3 adapters, with ERA5 requiring deployment configuration. The proposed next provider layer includes World Bank climate projections, ICPAC regional products and NASA GPM precipitation. Every chart and map must identify source, unit, period, geography, coverage, quality state and limitations.
+
+Where a live ODK Central test endpoint is unavailable, the demonstration will use the repository's synthetic simulator and label the records as synthetic. It will not be represented as a live Central integration test.
+
+## 5. Public climate intelligence — visible mission capability
+
+Climate intelligence will be available on the public website as a dedicated hub, alongside the deeper authenticated research workspace. The public experience will present Kenya and East Africa rainfall, temperature/heat, drought/vegetation and climate-health context where suitable source data and approved releases exist.
+
+The public site will not query private observation records directly. Researchers prepare a versioned public release from eligible provider or reviewed organisation data; an independent reviewer approves it; an authorised publisher makes it public. Every chart and map identifies provider/product, data class, unit, geography, period, baseline, method, coverage, missingness, uncertainty, licence and limitations.
+
+The first public climate runtime increment now includes a governed release API, versioning and audit events, a public evidence catalogue, release detail pages and methodology notes. The authenticated Climate Studio at `/workspace/research/climate` connects bounded CHIRPS v3 ingestion, provider-run history, sample inspection, batch quality review, release drafting and independent approval/publication. The public interface uses a high-contrast editorial data design; the research studio uses a dark, technical operations interface.
+
+The staging hub is populated with two published synthetic demonstration releases: a 72-month rainfall series and a 72-month temperature series, regional comparison values, a public source register and a research-linked field note. The pages prominently disclose that these are deterministic fixtures, not measured climate conditions or scientific findings. This gives the founder demo a complete, interactive public climate experience while real provider access is being validated. The production API excludes the synthetic provider; production releases still require actual provider ingestion, independent quality review and authorised publication. NASA POWER remains point-based in the current adapter; the public area-release path uses bounded-area providers such as CHIRPS. The catalogue also exposes three distinct freshness dimensions: publication time, provider source-retrieval time and the end of the period represented by the published evidence. These values must not be conflated with live conditions. Public catalogue reads use representation-specific ETags so unchanged responses can be revalidated through the web backend-for-frontend without weakening no-store handling for private routes.
+
+## 6. Learning and curriculum — second product priority
+
+The demo seed now publishes four pilot tracks with 28 modules and 86 substantive lessons, further-reading links and four formative quizzes. A separate M172 local implementation adds a dedicated `/learners/sign-in` surface, an additive learner role for the canonical owner/admin, and four synthetic reporting identities that each complete a different published curriculum. The `.test` identities are non-loginable staging fixtures, not actual participants or outcome evidence. The changes are not yet merged or deployed. The content remains a subject-matter review pilot rather than accredited or finally approved instructional material:
+
+1. Research Methods and Evidence Practice.
+2. Climate and Health Resilience.
+3. Youth Climate Stewardship and Community Action.
+4. Indigenous and Community Knowledge for Climate Resilience.
+
+Each curriculum is designed around measurable outcomes, lesson plans, practical activities, assessment rubrics, safeguarding requirements and transparent certificate criteria. The Indigenous knowledge track requires community-led governance, permissions and benefit-sharing.
+
+## 7. What remains to complete
+
+- Finish the connected research authoring, governance, discovery and climate analysis experience.
+- Obtain research, clinical, safeguarding, accessibility and community-lead review of the substantive pilot lessons and formative quizzes before cohort delivery.
+- Complete founder/admin operational queues and governance visibility.
+- Improve programme delivery, participant progression and cohort operations.
+- Complete end-to-end learner assessment, progress and certificate acceptance; verify certificate wording does not imply accreditation.
+- Build leadership impact reporting that distinguishes inputs, activities, outputs, outcomes and long-term impact.
+- Complete partner/funder reporting, evidence exports and grant reporting.
+- Replace existing-account-only membership invitations with one-time email onboarding links, verified-email/password setup, password reset and Google OIDC; configure the email delivery provider and sender domain before enabling real invitations.
+- Complete browser end-to-end tests, security/privacy/safeguarding review, observability, alerting, backup automation and restore drills.
+
+## 8. Evidence and integrity
+
+Website-reported impact metrics are source claims until independently validated. Website-listed people are not automatically active portal users. Website-listed partners are not automatically verified agreements. Imported publications are not automatically organisation-authored research. Provider ingestion does not equal scientific validation. Synthetic demo records must remain visibly labelled.
+
+The platform will preserve source, period, method, owner, reviewer and evidence references for reported indicators.
+
+## 9. Rollout
+
+**A — Product completion:** research workflow, climate provider presentation, curriculum authoring and founder/admin acceptance.  
+**B — Organisational validation:** reconcile people, programmes, publications, partner relationships, permissions and impact evidence.  
+**C — Pilot:** onboard a small group of administrators, researchers, programme leads and learners; execute acceptance journeys.  
+**D — Production:** security and safeguarding review, backup/restore validation, monitoring, operational handover and controlled launch.
+
+## 10. Decisions requested
+
+- Confirm the organisation's research and curriculum subject-matter leads.
+- Confirm research governance and ethics approval responsibilities.
+- Review the four proposed curriculum tracks and nominate independent reviewers.
+- Validate partner relationships, public people profiles and image reuse permissions.
+- Confirm the evidence, period and methodology behind public impact claims.
+- Approve a pilot cohort and production acceptance criteria.
+
+## Closing
+
+Tell the story. Run the programmes. Organise the people. Connect the partners. Demonstrate the evidence.
+
+The objective is a stronger organisation capable of turning research, youth leadership and climate action into measurable, accountable impact.
+
+
+## Public climate intelligence — research context
+
+The public climate hub now connects two separately governed evidence streams: provider-backed climate releases and published research outputs. An editorial climate insight can be published only when both linked records are public. The public card exposes its geography, indicator, evidence note, source research and underlying climate release. Retracting the climate release removes the insight from public discovery.
+
+This creates a traceable path from provider evidence to research context without treating an association as causation. The public page shows an explicit empty state until a valid pair of published records exists; no synthetic insight is seeded.
+
+
+## Learning and capacity-building — pilot content update
+
+The learning workspace now has four substantive pilot tracks covering research methods, climate and health, youth climate stewardship, and Indigenous/community knowledge. The demo seed catalogue contains 86 lessons across 28 modules with learning outcomes, applied exercises, self-checks and official further reading, plus four formative quizzes. The learner classroom shows course scope, guided learning time and module completion.
+
+Position this as a pilot curriculum prepared for review—not as an accredited qualification. Before cohort delivery, obtain research, clinical, safeguarding and community-lead review as appropriate. The default staging demo organisation is refreshed by the API container's idempotent seed command; other organisation slugs require an explicit seed operation.
+
+
+## Latest staging release — learning curriculum pilot
+
+**Release:** 28 November 2026 · staging commit `c379b20`
+
+The expanded four-track learning curriculum pilot (28 modules and 86 lessons) is live on staging commit `ceaa2293`; both API and web services are deployed. The merged commit passed all six CI jobs: web, operations scripts, geospatial, and Python 3.11, 3.12 and 3.13. Render reports both services live. The API health check returned HTTP 200 in current service logs, and public course and climate-intelligence endpoints returned HTTP 200.
+
+- Staging website: https://nextgen-web-upag.onrender.com
+- API health: https://nextgen-api-au53.onrender.com/api/health
+
+The live catalogue includes 86 source-linked pilot lessons across 28 modules, four formative quizzes and four private authoring drafts. It is a pilot curriculum pending organisational review, not accreditation. Infrastructure and API health are verified; a human browser-based visual and learner-flow acceptance pass remains part of the live demo checklist.
+
+
+## Research workspace — public evidence library and study creation
+
+The research workspace now brings the organisation's public website publication catalogue into the authenticated research environment as a clearly separated source library. Researchers can search the listed works and open their source/DOI links without treating a public listing as proof of organisational authorship or study linkage. The existing study registration flow remains the path for creating a new organisation-owned research record, with protocol and ethics controls preserved.
+
+This increment is pending CI and staging verification. Demonstrate it only after the staging release is live and the researcher journey has been visually checked.
+
+
+## Volunteer and careers access — staging journey
+
+The public site exposes two separate application entry points: `/volunteer/apply` for volunteer and ambassador expressions of interest, and `/employment/apply` for employee-position expressions of interest. Both pages resolve the organisation through the shared public organisation configuration (the staging fallback is `next-gen-for-earth-demo`), rather than maintaining independent tenant slugs.
+
+Applicants must sign in or create a portal account before submitting. Volunteer applicants select a currently planned or active programme; programme teams review each submission, and safeguarding/consent requirements remain a separate approval gate before participation or membership activation. Employment applications remain private and pending until an authorised organisation administrator reviews them; approval does not automatically publish a person's profile. These are application workflows, not automatic recruitment, appointment or volunteer clearance.
+
+
+## Learner onboarding and cohort walkthrough
+
+Staging now bootstraps four draft programme intakes alongside the four published learner pathways and four staff-editable curriculum drafts. The intake records are deliberately draft-only; use them to demonstrate cohort configuration and programme linkage, not to imply that safeguarding, consent or live-delivery readiness has been approved.
+
+
+## Learner risk review and facilitator interventions — next release
+
+The next learning-operations increment is being implemented on branch `feat/learning-risk-review-m170`. It adds cohort-configurable inactivity, repeated-absence and overdue-assessment signals; explicit `insufficient_data` handling; programme roll-ups; and staff-owned, audited follow-ups. The staff workspace supports assignment, due dates, progress, resolution and cancellation. These are advisory workflow signals only: no automated learner rejection, suspension, grading, eligibility change or notification is triggered. This increment is not yet merged or deployed; do not present it as a live staging capability until its CI and authenticated staging acceptance pass. See [the learner risk and intervention operating guide](learning/LEARNER_RISK_AND_INTERVENTIONS.md).
+
+## Identity and learner experience — staging update
+
+The staging portal now separates public course discovery from dedicated learner sign-in. Administrators can demonstrate learner progress using four synthetic learner journeys across four published curricula. The owner account has additive learner access without losing administrative privileges. Synthetic progress is illustrative only.
+
+Secure onboarding is the next release: invitation-by-email, password setup, verified email, Google OIDC and account recovery. Real email and Google provider credentials remain deployment prerequisites.

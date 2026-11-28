@@ -41,6 +41,42 @@ CHIRPS and ERA5 accept points or bounded areas. CHIRPS selects `rnl` or
 `sat`. ERA5 additionally requires its optional runtime libraries and
 operator-configured CDS credentials and dataset acceptance.
 
+## CHIRPS request-rate and failure handling
+
+The Climate Hazards Center data service recommends keeping total traffic at
+about one request per second or less per public IP. The API therefore spaces
+daily raster requests by at least 1.1 seconds, serializes CHIRPS ingestion
+across API instances with a PostgreSQL advisory lock, and enforces a persisted
+cooldown from the latest CHIRPS run completion time. A new one-day ingestion
+cannot bypass the interval by creating a fresh provider instance. After a
+provider timeout or 403/429 rate-limit response, the persisted failed-run
+record enforces a three-hour minimum cooldown and returns HTTP 503 with a
+Retry-After header. Do not start overlapping or repeated provider runs.
+
+Authorised workspace members can read the current state without contacting
+CHIRPS:
+
+`GET /api/organizations/{organization_id}/climate-ingestion/cooldown?provider_id=chirps-v3`
+
+The response reports `active`, `retry_after_seconds`, `retry_at` and a
+safe reason code. Climate Studio loads this status on page entry and refresh,
+so a page reload restores the countdown and disables ingestion before the
+operator can make another request. The ingestion endpoint remains the final
+authority and independently enforces the persisted cooldown. The cooldown is
+shared across organisations because the upstream provider sees the deployment's
+outbound IP.
+
+HTTP 403/429 responses and request timeouts are treated as provider
+unavailability, not transient errors to hammer with retries. The workspace
+returns HTTP 503 with an actionable message and a numeric `Retry-After`
+header, and records a failed ingestion run without persisting partial
+observations. The same header is forwarded through the web BFF; the Climate
+Studio displays a countdown and disables further ingestion while the server
+cooldown is active. If this occurs, stop retrying and wait several hours before
+another attempt; the provider documents that automated blocks can also appear
+as repeated timeouts. See the CHC
+[downloading guidance](https://github.com/chc-ucsb/chc-data-download#downloading-politely).
+
 Only active organisation memberships holding `admin` or `researcher` can
 start ingestion. Learners, volunteers and ordinary members cannot trigger
 upstream retrieval. The route uses the existing tenant-scoped membership
@@ -60,6 +96,24 @@ Normalization metadata retains source value/unit, canonical value/unit,
 conversion and screening flags. Import is not verification: a different
 authorised reviewer must make the separate quality decision. Reviewers cannot
 verify their own submissions.
+
+## Licence review and publication separation
+
+A release cannot be approved until a separate licence reviewer records four
+explicit checks: the licence permits the intended public use, provider terms
+and dataset conditions have been checked, attribution is correct, and the
+source citation identifies the intended product/version. The reviewer must
+not be the release author, ingestion operator or observation quality reviewer.
+The checklist, exact licence metadata, reviewer identity and substantive note
+are retained in the append-only release event ledger.
+
+The release approver must be different from the author, ingestion operator,
+quality reviewer and licence reviewer. Publication is a further decision: the
+publisher must be different from all those actors and must record a substantive
+publication note. The API enforces these separations; hiding buttons in the
+workspace is not an authorization boundary. If the organisation cannot staff
+the independent roles, the release remains in review rather than weakening
+the control.
 
 The current route is a bounded synchronous MVP, not a durable background-job
 queue. Do not use it for large-area or long-period batch backfills. Production

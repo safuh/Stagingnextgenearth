@@ -23,9 +23,14 @@ from .core.errors import (
 )
 from .core.lifespan import lifespan
 from .core.logging import configure_logging
-from .core.middleware import AuthenticationRateLimitMiddleware, RequestContextMiddleware
+from .core.middleware import (
+    AuthenticationRateLimitMiddleware,
+    PublicClimateRateLimitMiddleware,
+    RequestContextMiddleware,
+)
 from .core.security_headers import SecurityHeadersMiddleware
 from .identity import create_sqlalchemy_auth_application
+from .identity.messaging import create_email_sender
 from .scanning import ClamAVScanner
 from .storage import S3ObjectStorage
 
@@ -87,12 +92,19 @@ def create_app(
 
         auth_application_factory = configured_auth_factory
     app.state.auth_application_factory = auth_application_factory
+    app.state.email_sender = create_email_sender(resolved)
 
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
         AuthenticationRateLimitMiddleware,
         requests=resolved.auth_rate_limit_requests,
         window_seconds=resolved.auth_rate_limit_window_seconds,
+        api_prefix=resolved.api_prefix,
+    )
+    app.add_middleware(
+        PublicClimateRateLimitMiddleware,
+        requests=resolved.public_climate_rate_limit_requests,
+        window_seconds=resolved.public_climate_rate_limit_window_seconds,
         api_prefix=resolved.api_prefix,
     )
     app.add_middleware(

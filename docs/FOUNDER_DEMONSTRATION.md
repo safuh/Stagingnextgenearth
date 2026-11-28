@@ -12,14 +12,12 @@ Demonstrate one coherent organisational platform: a public website backed by gov
    - Explain that public sections are projections of approved portal records; review drafts and unverified partner candidates remain private.
 
 2. **Learner journey (4 min)**
-   - Open `/learners`.
-   - Optionally pre-create learner demo identities from the bootstrap manifest using a dedicated password environment variable per account.
-   - The bootstrap submits applications to published courses but deliberately does not approve them or grant learner memberships.
-   - Register a new learner account with a unique test email.
-   - Apply to a published course.
-   - Show the learner's own application status.
-   - In the course administration workspace, approve the application and demonstrate that an active learner membership is created.
-   - Sign in as the learner and show the protected curriculum, lessons, assessments, progress and certificate verification when configured.
+   - Open `/learners` to show the published four-course catalogue and public curriculum previews.
+   - Open `/learners/sign-in` for the dedicated learner authentication surface. Learner access is invitation-led; there is no open self-registration.
+   - Sign in using the canonical owner/admin account, which also has an additive learner role and an approved in-progress Research Methods enrolment in the staging demo seed.
+   - Show the learner's own classroom, lessons, assessment, progress and certificate verification when configured.
+   - In Learning Administration, show four separate synthetic `.test` learner identities, each with a completed 100% journey in a different published curriculum, lesson completion records and a synthetic assessment result. These are non-loginable reporting fixtures, not real participants or impact evidence.
+   - Demonstrate that a staff-only account without learner access cannot enter the learner classroom.
 
 3. **Staff and partner onboarding (4 min)**
    - Register an identity at `/staff/register`.
@@ -34,12 +32,12 @@ Demonstrate one coherent organisational platform: a public website backed by gov
    - Explain the volunteer safeguarding gate and approval process.
 
 5. **Research, climate intelligence and ODK (4 min)**
-   - Show research studies, proposal/protocol governance, dataset review and provenance.
-   - Open Research → Configure ODK Central; show the encrypted connection summary, project form catalogue, explicit form mappings and recent sync history.
-   - If no Central test project/account is available, demonstrate the loopback synthetic protocol simulator (`uv run python scripts/run_odk_mock_central.py --host 127.0.0.1 --port 8765 --page-size 1`) and explicitly label its two records as synthetic.
-   - Demonstrate a real ODK Central connection and worker sync only when a non-production Central project and dedicated read-only account are configured; the simulator is not evidence of live Central acceptance.
-   - Demonstrate NASA POWER, OpenAlex and climate ingestion only when the providers are configured and live data is available.
-   - Distinguish imported observations from independently reviewed, safeguarded research evidence.
+   - Show the populated research catalogue: research themes, website-listed publications, DOI links and the research workspace's study/protocol/dataset governance.
+   - Open the public `/climate-intelligence` hub. Inspect the published synthetic rainfall and temperature releases, 72 monthly points per series, regional comparison tables, source register, methodology and research-linked field note.
+   - State the synthetic-data disclosure before interpreting any chart: these values are deterministic product fixtures, not measured climate conditions, provider retrievals, forecasts or scientific findings.
+   - Open each release detail to inspect the time series, regional summaries, data classification, method and limitations. The linked SENIORS publication is separate research context and does not validate or analyse the synthetic values.
+   - In the authenticated Climate Studio, show bounded CHIRPS ingestion, provider-run history, sample inspection, independent quality review and the real release workflow. Only call a run live when a provider request actually succeeds.
+   - Open Research → Configure ODK Central; show the encrypted connection summary, project form catalogue, explicit form mappings and recent sync history. Use the loopback simulator only when no non-production Central account is available, and label its records synthetic.
 
 6. **Founder / executive overview and CMS (3 min)**
    - Open Administration → Executive overview.
@@ -55,8 +53,12 @@ Demonstrate one coherent organisational platform: a public website backed by gov
 - Partner candidates remain unverified until the organisation records evidence and changes their verification state.
 - CMS entries remain unpublished until an authorised reviewer verifies the source and approves publication. Authors cannot approve their own submissions.
 - Research concepts remain concepts until protocol, ethics/safeguarding, investigators, timeline and approvals are established.
-- If a provider integration is unavailable, state that it is configured but not currently returning live data; do not fabricate a result.
+- Synthetic climate releases are intentionally published only in non-production staging to make the public experience demonstrable. Every card, detail page and source record must identify them as synthetic fixtures; never describe them as observed, forecast, provider-backed or independently reviewed climate evidence.
+- Production public climate APIs exclude the synthetic demo provider, and production seeding must not create these fixtures.
+- If a real provider integration is unavailable, state that it is not currently returning live data; do not fabricate a provider result.
 - Do not use production learner records for a demonstration.
+- Synthetic `.test` demo learners are staging-only, have random undisclosed password hashes and cannot sign in; use the owner/admin account for interactive learner portal acceptance.
+- Do not send real invitations until the email delivery provider, sender domain, expiring token lifecycle and first-use password setup workflow are configured.
 
 ## Go-live acceptance checklist
 
@@ -145,15 +147,24 @@ Run the richer idempotent catalogue seed against the same demo database after
 the organisation exists:
 
 ```bash
+export DEPLOYMENT_STAGE=staging
+export CLIMATE_DEMO_SEED_ENABLED=true
 uv run python scripts/seed_nextgen_demo.py \
   --organization-slug next-gen-for-earth-demo
 ```
 
-The second command inserts website-sourced people, partner prospects, CMS
-records and draft programmes directly into the selected organisation. It uses
-the owner as the audit actor and must only be run against the dedicated demo
-DB. It does not create user accounts, verify partners, approve content or
-publish impact claims. Re-running it does not duplicate matching records.
+Set `DEPLOYMENT_STAGE=staging` and `CLIMATE_DEMO_SEED_ENABLED=true` only in the dedicated staging service. Keep `ENVIRONMENT=production` there when production-grade security headers, disabled interactive API docs and production settings validation are required. A production deployment stage always blocks synthetic fixtures. The second command inserts website-sourced people, partner prospects, CMS
+records, programmes and four published pilot courses. When the deployment stage is explicitly staging (or local development)
+environments it also publishes two explicitly synthetic climate releases
+(rainfall and temperature, 72 monthly points each) plus a research-linked demo
+field note. Those climate fixtures exist to demonstrate the public catalogue,
+series charts, regional comparisons and provenance UI; they are not observations
+or scientific evidence. The script skips synthetic climate publication when the deployment stage is
+production or the demo flag is disabled. The staging service may retain
+`ENVIRONMENT=production` while setting `DEPLOYMENT_STAGE=staging`. Run it
+only against the dedicated demo DB.
+Re-running it is idempotent. It does not create user accounts, verify partners,
+or publish independently verified impact claims.
 
 To add demo employees, volunteers or learners, use a private copy of the
 manifest and the `staff` / `learners` arrays documented in
@@ -187,3 +198,19 @@ an explicit, reviewed database lifecycle procedure.
 
 For the separate staging deployment procedure, use
 [`staging-deployment.md`](operations/staging-deployment.md).
+
+
+## Volunteer and employment application walkthrough
+
+Use the public entry points `/volunteer/apply` and `/employment/apply` from the home page. Both resolve the organisation from the shared `NEXT_PUBLIC_ORGANIZATION_SLUG` configuration (staging fallback: `next-gen-for-earth-demo`); do not add page-specific tenant slugs.
+
+- Sign in or create a dedicated demo account before submitting either application.
+- On the volunteer page, confirm the programme list loads and includes programmes in `planned` or `active` status. Select a programme and submit an expression of interest. Programme staff must review it; required safeguarding and guardian-consent checks remain separate gates before participation or membership activation.
+- On the employment page, submit an employee-position expression of interest and show the private application reference/status. An authorised organisation administrator reviews it. Approval does not automatically publish the applicant's profile.
+- Demonstrate the loading, error and empty states honestly. Do not use real personal data, and do not claim that an application constitutes an offer, appointment, verified identity or safeguarding clearance.
+
+## Identity and learner demonstration update — 28 November 2026
+
+M172 is merged and deployed to staging. The learner portal has a dedicated sign-in page; the canonical owner/admin has additive learner access; four reserved synthetic `.test` learners demonstrate completed progress across four published curricula. These synthetic records are clearly illustrative and are not programme participants or impact evidence. Public account registration is disabled in production.
+
+M173 adds invitation-first onboarding, email verification, password recovery/change, Google OIDC and account security controls. SMTP and Google OAuth secrets still need to be configured before real invitation delivery and Google sign-in can be demonstrated. See `IDENTITY_OPERATIONS.md`.

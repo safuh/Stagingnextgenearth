@@ -62,8 +62,8 @@ These foundation checks must continue passing as product code is added.
 - [x] Administrator-controlled membership role changes and suspension, with owner and last-admin safeguards.
 - [x] Organisation ownership transfer with atomic owner/admin hand-off and former-owner access retention.
 - [x] Append-only organisation audit events for membership role/status changes and ownership transfers.
-- [ ] Account lifecycle controls, broader security audit coverage and rate limiting/abuse protection.
-- [ ] Rate limiting and abuse protection at the application or edge.
+- [ ] Complete production account lifecycle acceptance, broader security audit coverage and distributed rate limiting/abuse protection. M173 implements the invitation, verification, recovery, email-change, Google OIDC and session-revocation flows; production provider configuration and live acceptance remain open.
+- [ ] Distributed rate limiting and abuse protection at the trusted ingress/API gateway. The current process-local limiter is a first layer only.
 - [x] Initial security tests for cross-organisation access and role escalation.
 
 ## M3 — Programme and project operations
@@ -432,3 +432,209 @@ These foundation checks must continue passing as product code is added.
 - [x] Preserve source-deletion evidence and mark it as requiring reviewer reconciliation; never silently delete the NextGen observation.
 - [x] Add regression coverage for revised source records, verified-record preservation and deletion metadata extraction.
 - [ ] Complete full CI and validate lifecycle metadata against the locally running ODK Central stack; Central version and actual form behaviour remain external acceptance checks.
+
+
+## M121 — Substantive four-track learning curriculum pilot (implemented and deployed; organisational review pending)
+
+- [x] Add four pilot tracks: research methods, climate and health, youth climate stewardship, and Indigenous/community knowledge governance.
+- [x] Add eight modules and 26 substantive lessons, including one additional applied lesson in each of the research and healthcare tracks.
+- [x] Include learning outcomes, core concepts, applied practice, self-checks and official further-reading links.
+- [x] Add four formative quizzes with four questions each and a 70% pass mark.
+- [x] Update the idempotent demo seed to refresh managed course, module, lesson, source-link and quiz content.
+- [x] Improve the learner classroom with course overview, lesson counts, guided minutes, module completion and responsive lesson cards.
+- [x] Add seed idempotency/content assertions and learner curriculum API coverage.
+- [x] Update the founder presentation, short pitch, seven-minute demo runbook, curriculum blueprint, product status and agent guidance.
+- [x] Python 3.11/3.12/3.13 quality, web, geospatial and operations/container CI passed on PR #119.
+- [x] Merge PR #119; Render web and API deployments both report `live` at merge commit `f0b31989365fb5859fabfc28a1b10b3c95b5f517`.
+- [x] Render API startup log confirms the four-course curriculum seed completed; API health checks return HTTP 200.
+- [ ] Complete subject-matter, clinical, research, safeguarding, accessibility and community-lead review before live cohort delivery.
+- [ ] Run an authenticated browser acceptance pass for enrolment, classroom content, quiz submission, progress and certificate wording.
+
+The pilot is not an accredited qualification, clinical protocol, ethics approval or substitute for local safeguarding procedures. The original M121 seed refreshed managed demo lesson and quiz content. M168 replaces that behaviour with a non-destructive bootstrap: create missing published courses and private authoring drafts only, preserving existing staff-authored course, module, lesson and assessment content on reruns. M168 merged as `ceaa2293` and is live on both Render services; the API startup log confirms four staff authoring drafts were seeded. Authenticated browser acceptance of editing and public/private separation remains pending.
+
+
+## M140 — Institutional-partner reporting resilience (implementation in review)
+
+- [x] Isolate per-programme reporting failures so one unavailable report does not hide successful programme reports.
+- [x] Distinguish report loading, unavailable and empty states in the partner workspace.
+- [x] Describe the cross-period aggregate as a sum of reported cohort counts, not unique participants.
+- [x] Preserve server-side institutional-partner authorization and the minimum cohort disclosure threshold.
+- [ ] Frontend typecheck, lint, unit/build checks and CI pass.
+- [ ] Deploy the merged commit to Render staging.
+- [ ] Complete authenticated partner browser acceptance with both successful and unavailable programme reports.
+
+
+## M143 — Learner roster, cohort assignment and batch review (merged; staging deployed)
+
+- [x] Add bounded, tenant-scoped bulk application decisions with per-learner results.
+- [x] Add a searchable course roster and lifecycle-status filters to the staff workspace.
+- [x] Add explicit confirmation before batch decisions and display partial failures.
+- [x] Batch large rosters into requests of at most 100 learners.
+- [x] Add cohort/intake data model, assignment and transfers.
+- [x] Add learner detail/history and privacy-safe roster references.
+- [x] Add regression tests for partial success, duplicate IDs and role boundaries.
+- [x] Full CI, merge and staging deployment.
+- [ ] Authenticated browser acceptance and safeguarding/consent readiness.
+
+
+## M145 — Deduplicated learning progress and outcomes (merged; staging deployed)
+
+- [x] Distinguish unique learners from course-enrolment counts in programme and organisation outcomes.
+- [x] Calculate average progress with one equal-weight contribution per learner across the reporting scope.
+- [x] Label programme dashboards with separate unique learner and enrolment metrics.
+- [x] Include both denominators in programme and portfolio CSV exports.
+- [x] Document metric definitions and add API/export regression assertions.
+- [x] Full CI passes and merge.
+- [x] Deploy to staging.
+- [ ] Authenticated dashboard and export acceptance.
+- [ ] Add cohort-aware timelines, transparent at-risk rules and facilitator interventions (tracked in #167).
+
+
+## M149 — Learner-level progress detail (merged; staging deployed)
+
+- [x] Add tenant-scoped, course-scoped staff detail API for an individual enrolment.
+- [x] Include ordered lesson completion timestamps, assessment attempts/evaluations, attendance and mentee-side mentorship records.
+- [x] Enforce learning-management role and 404 isolation for missing enrolments.
+- [x] Add on-demand expandable learner activity panel to the admin roster.
+- [x] Add API regression coverage for activity and role boundaries.
+- [x] Full CI passes, merge and deploy.
+- [ ] Authenticated staging acceptance of roster search and learner detail.
+
+## M144 — Curriculum draft authoring controls (merged; staging deployed)
+
+- [x] Add tenant-scoped course metadata editing for draft courses.
+- [x] Add module title, description and ordering edits while the parent course is draft.
+- [x] Add lesson content, resource, duration and ordering edits while the parent course is draft.
+- [x] Reject edits to published or archived curriculum to protect currently delivered content.
+- [x] Reject empty patches, null required fields and duplicate ordering positions.
+- [x] Add lifecycle regression coverage and operational documentation.
+- [x] Add draft editing controls to the learning admin interface.
+- [x] Full CI matrix passes, merge and deploy to Render staging.
+- [ ] Complete authenticated browser acceptance.
+
+## M160 — Tenant-scoped cohorts and intake foundation (merged; staging deployed)
+
+- [x] Add tenant-scoped programme cohorts with unique organisation code, dates, capacity and lifecycle status.
+- [x] Add nullable cohort assignment to course enrolments without changing existing enrolments.
+- [x] Add create/list/update APIs with tenant and programme ownership validation.
+- [x] Add course-enrolment cohort assignment and transfer/unassignment with audit events.
+- [x] Count cohort capacity by distinct learner, not enrolment rows.
+- [x] Expose the learner's own cohort in the personal enrolment response.
+- [x] Add staff cohort creation, opening, roster assignment and cohort filtering controls.
+- [x] Keep live cohort activation blocked pending safeguarding and consent readiness.
+- [x] Add migration, tenant/capacity/lifecycle regression tests and operations documentation.
+- [x] Full CI, merge and staging deployment.
+- [ ] Authenticated staging browser acceptance with realistic synthetic cohorts.
+
+## M168 — Non-destructive curriculum authoring drafts (merged; staging deployed)
+
+- [x] Preserve existing published course metadata, modules, lessons, resources, ordering and assessments during demo seed reruns.
+- [x] Create one private, staff-editable authoring draft for each of the four published pilot tracks when absent.
+- [x] Create four draft programme intake fixtures, one per programme, with capacity/date metadata and no implied live activation.
+- [x] Populate each authoring draft with the complete ordered module/lesson structure and formative quiz configuration.
+- [x] Preserve staff-authored changes in both published courses and authoring drafts on subsequent seed runs.
+- [x] Default the learning-admin workspace to a draft course and show published/draft pathway, intake, module and lesson counts.
+- [x] Keep public curriculum discovery limited to published courses.
+- [x] Update curriculum, operations, founder presentation and demo runbook documentation for 28 modules / 86 lessons and the draft/published boundary.
+- [x] Add regression coverage for non-destructive seed reruns, draft cohort fixtures and production settings tests that explicitly disable local DEBUG.
+- [x] Focused backend tests, Ruff, mypy and web typecheck/lint/unit/build checks pass on the final M168 head.
+- [x] All six GitHub PR checks pass and the reviewed commit is merged into staging as `ceaa2293`.
+- [x] Both Render services deploy the merge SHA; the public catalogue is verified at 4 courses / 28 modules / 86 lessons and public discovery remains published-only.
+- [ ] Authenticated learning-admin browser acceptance verifies draft editing, published read-only state and the four staff-only authoring copies.
+
+
+## M170 — Learner risk review and facilitator interventions (merged; staging deployed)
+
+- [x] Cohort-scoped inactivity, absence-window and overdue-assessment thresholds with validation.
+- [x] Advisory risk signals distinguish `at_risk`, `clear` and `insufficient_data`; missing activity is not treated as disengagement.
+- [x] Tenant-scoped cohort and programme risk-review API responses.
+- [x] Staff-owned intervention lifecycle, owner validation, due dates, resolution notes and organisation audit events.
+- [x] Dedicated staff workspace route for cohort evidence review and follow-up management.
+- [x] Integration test covers insufficient-data states, current activity, repeated absences, overdue assessments, owner validation, follow-up lifecycle, terminal-state enforcement and tenant isolation.
+- [x] Local focused lifecycle test, Ruff and mypy (91 files) pass.
+- [x] Frontend typecheck, lint (0 errors), 17 frontend unit tests and production build pass.
+- [x] All six GitHub CI jobs pass; PR #170 merged as `407c3a6`.
+- [x] Both Render services are live on the merge SHA; API logs confirm migration `0068_learning_interventions`.
+- [x] Public API and homepage/research/climate/learners/interventions routes return HTTP 200; curriculum verified at 4 courses / 28 modules / 86 lessons.
+- [ ] Authenticated facilitator browser acceptance, learner denial and cross-tenant denial.
+
+## M171 — Self-service organisation creation and first-run onboarding (merged; staging deployed)
+
+- [x] Existing tenant-creation API contract verified: organisation, initial active admin membership and duplicate-slug conflict handling.
+- [x] Add organisation creation workspace with slug suggestion, country and description fields, recoverable conflicts and first-run checklist.
+- [x] Add no-organisation empty-state CTA and create-another-organisation navigation.
+- [x] Preserve selected organisation context across workspace, administration and research routes.
+- [x] Add append-only `organization.created` audit action in the same transaction as tenant and initial admin membership.
+- [x] Add migration `0069_organization_creation_audit` and API regression assertions.
+- [x] Add operator runbook at `docs/operations/organisation-onboarding.md`.
+- [x] Ruff, mypy, frontend typecheck/lint/tests/build, focused API tests and disposable PostgreSQL/PostGIS migration pass.
+- [x] All six GitHub CI jobs pass; PR #172 merged as `ef67959a`.
+- [x] Both Render services are live on the merge SHA; API logs confirm migration 0069 and successful startup.
+- [x] Live smoke checks pass for `/workspace/organisations/new`, workspace, administration, research and public routes.
+- [ ] Authenticated browser acceptance for first/second tenant creation, invitation acceptance, organisation context and cross-tenant denial.
+
+## M172 — Learner portal entry and staging demonstration journeys
+
+**Status: merged and deployed to staging on 28 November 2026.**
+
+- [x] Add a dedicated learner sign-in route at `/learners/sign-in`.
+- [x] Keep `/learners` as public course discovery and the authenticated learner home; remove open self-registration from this journey and direct learners to invitation-led onboarding.
+- [x] Add a staging-only seed gate requiring `LEARNING_DEMO_SEED_ENABLED=true` and `DEPLOYMENT_STAGE=staging` (or explicitly enabled non-production local development).
+- [x] Grant the canonical organisation owner/admin a secondary learner role without replacing the primary admin role; create an approved in-progress Research Methods enrolment when none exists.
+- [x] Create four reserved `.test` synthetic learner identities with completed progress in four different published curricula, all lesson completion records and explicitly synthetic assessment feedback.
+- [x] Make demo account, membership, enrolment, completion and assessment seeding idempotent; never use real personal identities or reusable passwords for synthetic accounts.
+- [x] Add regression coverage for owner dual-role access, four distinct completed journeys, progress and seed idempotency.
+- [x] Update founder demonstration, developer and learner-operations documentation; update Notion learner, developer and organisation operations pages.
+- [x] Focused seed/auth tests passed (4 tests); mypy passed (91 source files); frontend typecheck passed.
+- [x] Complete focused backend learning/bootstrap/auth regression suite and required GitHub CI jobs.
+- [x] Complete frontend lint, tests and production build.
+- [x] Push branch, open PR #176, pass all required CI, merge and verify both Render services on merge SHA `0ebc2f8fe67b65b2bab17a97e8cd62292ad271ea`.
+- [ ] Run final authenticated browser acceptance: owner/admin can enter both staff and learner portals; synthetic learners appear in cohort/course reporting; non-learners are denied; public discovery contains no synthetic identity or draft curriculum.
+
+Synthetic `.test` learner identities have random undisclosed password hashes and are intentionally non-loginable. Use the actual owner/admin account for interactive learner portal testing. Never describe seeded progress as real programme outcomes.
+
+
+## M173 — Identity lifecycle and secure onboarding
+
+**Status: implementation, full local backend suite and PostgreSQL/PostGIS migration acceptance complete; CI, production provider configuration and live browser acceptance remain.**
+
+- [x] Persist email-verification state and stable external provider identities.
+- [x] Store only hashed one-time action tokens with expiry, consumption and revocation for invitations, verification, password recovery, email changes and Google OIDC state.
+- [x] Add role-scoped, organisation-specific email invitations, resend/rotation, revocation and acceptance for new and existing accounts.
+- [x] Require the existing password when an invitation targets an existing account; activate only the roles present in the invitation.
+- [x] Add SMTP delivery adapter and deployment configuration inputs without committing provider secrets.
+- [x] Add email verification, password recovery, email change and global session revocation.
+- [x] Add Google OIDC authorization-code flow with state, nonce, PKCE, signature/issuer/audience/expiry and verified-email checks; do not auto-provision tenant access.
+- [x] Add learner/staff sign-in entry points, invitation acceptance and account-security pages.
+- [x] Add a distinct funder membership role for the M174 institutional lifecycle.
+- [x] Add invitation, Google OIDC, email-change, recovery, funder-role and course-enrolment tests.
+- [x] Verify migration upgrade/downgrade/re-upgrade against a disposable PostgreSQL 17/PostGIS 3.5 integration database.
+- [x] Full backend suite: 326 passed, 4 skipped; 15 upstream deprecation warnings only.
+- [ ] Configure SMTP and Google OAuth secrets and complete real-mail/real-Google staging acceptance.
+- [ ] Complete programme-scoped staff/researcher/partner policy enforcement before advertising those scopes.
+
+## M175 — Research and climate intelligence
+
+- [ ] Complete provider-backed research discovery, governance, ingestion, quality review and reproducible analysis workflows.
+- [ ] Complete regional climate products with explicit units, coverage, baselines, uncertainty, missingness, licensing and provenance.
+- [ ] Publish evidence-backed reports and keep synthetic staging fixtures separate from observed data and funder outcomes.
+
+## M174 — Verified partner and funder operations
+
+- [x] Explicit partner-to-membership access grants with revocation and audit events.
+- [x] Partner/funder invitations bound to verified, active partner records and consented contacts.
+- [x] Programme listings and partner reports filtered to the linked partner record.
+- [x] Funder-only award, budget-line and ledger reporting; currency-safe totals and deliverable visibility.
+- [x] Due-diligence review lifecycle with failed/overdue checks blocking external portal access.
+- [x] Agreement draft/review/approval/signature/activation/closeout state machine.
+- [x] Partner/funder portal and administration workflows.
+- [x] Partner-authorised programme and funder portfolio CSV exports with formula-injection protection and private/no-store responses.
+- [x] PostgreSQL/PostGIS migration validation through revision 0073_partner_governance.
+- [x] Focused partner/funder integration tests pass, including remediation and renewed screening.
+- [x] Ruff and MyPy pass; frontend typecheck and ESLint pass.
+- [x] Production frontend build, including static page generation and standalone tracing.
+- [ ] Finish the full backend suite and required GitHub CI matrix.
+- [ ] Push, run required GitHub CI and deploy both Render services.
+- [ ] Complete authenticated staging acceptance with actual partner/funder accounts.
+
+**Status: core implementation and focused tests complete locally; full-suite/CI and staging acceptance remain.** See docs/operations/partner-and-funder-management.md.

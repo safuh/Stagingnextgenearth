@@ -17,10 +17,10 @@ The platform now includes the following integrated product areas:
 
 - **Identity and organisation administration:** account registration/sign-in, HttpOnly-cookie web sessions, tenant-scoped memberships, invitations and acceptance, multiple assigned roles, owner/founder/executive controls, audit history and people directory.
 - **Programmes and delivery:** programme/project catalogue, activities, assignments, deliverables, goals, milestones, indicators, participation, volunteer applications/allocations and attendance.
-- **Learning management:** courses, modules, lessons, learner applications/enrolments, approval, assessments/quizzes, progress, attendance, mentorship and downloadable QR-verifiable certificates.
+- **Learning management:** organisation-owned curriculum authoring, published/draft separation, learner applications/enrolments, cohort delivery, assessments/quizzes, progress, attendance, mentorship, certificates, explainable cohort risk review and audited facilitator interventions.
 - **Institutional partnerships:** partner records, verification workflow and partner reporting.
 - **Research governance:** study lifecycle, proposals, protocol versioning/review, ethics decisions, collaborators, publications, dataset registry, file access governance, evidence manifests and reproducibility records.
-- **Climate intelligence:** NASA POWER and CHIRPS ingestion, climate observations, independent quality review, spatial/time-series analysis, monthly anomalies, coverage and reporting. OpenAlex publication metadata workflows are also available.
+- **Climate intelligence:** NASA POWER and CHIRPS ingestion, climate observations, independent quality review, spatial/time-series analysis, monthly anomalies, coverage and reporting. The platform includes a dedicated public climate intelligence hub, published-release API, versioned approval/publication/retraction workflow, and authenticated Climate Studio for bounded CHIRPS ingestion and independent review. Staging includes explicitly synthetic rainfall and temperature showcase releases; these are product fixtures, not measured climate evidence. A real provider-backed release remains unpublished until ingestion succeeds and the observations pass independent quality review, licence/attribution review and separate publication approval. See [the public climate blueprint](docs/PUBLIC_CLIMATE_INTELLIGENCE.md). OpenAlex publication metadata workflows are also available.
 - **ODK Central:** encrypted organisation-level Central connection settings, credential test, form discovery, explicit per-form mappings, scheduled OData polling, persistent pagination cursors, idempotent ingestion and durable sync history. Imported field observations remain pending independent review.
 - **Public website/CMS:** public programme and content projections from approved portal records, with editorial review and publication controls.
 - **Web portals:** separate learner, staff, researcher, youth/volunteer, partner and administration experiences, using a same-origin Next.js BFF and HttpOnly session cookies.
@@ -64,6 +64,7 @@ The local `.env.example` uses PostgreSQL/PostGIS because the production schema r
 ## First organisation bootstrap
 
 The idempotent API-based bootstrap utility creates/reuses the initial owner account and canonical organisation, then loads curated public people, staff memberships, partners, programmes, research studies and CMS records from the seed manifest. It does not write directly to database tables, reset existing passwords, or publish content automatically.
+Authenticated users can also create a separate organisation tenant from `/workspace/organisations/new`. The creator receives an active administrator membership and an `organization.created` audit event atomically. See [organisation onboarding operations](docs/operations/organisation-onboarding.md). Creation does not verify legal mandate, ethics approval, community consent or safeguarding readiness.
 
 Follow [the environment setup and operations guide](docs/operations/environment-setup.md) for secure bootstrap prompts, local/staging/production separation and demo data rules. A typical owner bootstrap is:
 
@@ -89,6 +90,7 @@ Never place passwords in manifests or commit real organisation data. Review impo
 - [Web BFF/session deployment](docs/operations/web-deployment.md)
 - [Founder demo and staging acceptance](docs/operations/founder-demo-acceptance.md)
 - [ODK Central integration](docs/operations/odk-central-integration.md)
+- [Public climate intelligence product and API specification](docs/PUBLIC_CLIMATE_INTELLIGENCE.md)
 
 ## Development checks
 
@@ -197,6 +199,10 @@ Copernicus adapters, unit harmonisation, quality assessment and
 spatial/temporal query APIs remain planned work.
 
 
+## Climate intelligence
+
+The public evidence hub is available at `/climate-intelligence`. The authenticated researcher-facing Climate Studio is available at `/workspace/research/climate` and connects bounded CHIRPS v3 ingestion, provider-run inspection, independent batch quality review and versioned public release governance. In staging, the hub displays two explicitly synthetic showcase releases (rainfall and temperature) so the public experience is demonstrable; they are labelled as fixtures and must not be interpreted as measured climate evidence. Real provider-backed releases appear only after a successful ingestion, independent quality review, licence/attribution review and separate publication approval. Research-linked climate insights are authored through the moderated CMS and are exposed only when both their linked climate release and linked publication are public.
+
 ## Web application
 
 The Next.js application lives in `web/` and includes the public landing page and role-oriented workspaces. Browser code calls the same-origin BFF at `/api/backend/*`; the BFF keeps access and rotating refresh tokens in HttpOnly cookies and forwards authorised requests to FastAPI. Browser JavaScript does not receive bearer tokens.
@@ -213,3 +219,13 @@ cd web && npm run typecheck && npm run lint && npm test && npm run build
 ~~~
 
 For the founder demonstration, use [the run of show and acceptance checklist](docs/FOUNDER_DEMONSTRATION.md). A successful local build is not a production deployment: production still requires verified organisation content, configured secrets/storage, database backups and restore rehearsal, TLS/ingress, monitoring, security review and stakeholder acceptance.
+
+
+### Learning curriculum pilot
+
+The demo seed catalogue includes four substantive learning tracks—research methods, climate and health, youth climate stewardship, and Indigenous/community knowledge—with 28 ordered modules, 86 substantive lessons, four formative quizzes and curated official readings. The staging seed also creates four private authoring drafts; it never overwrites existing staff-authored course content. These are pilot materials for subject-matter review, not accredited or clinical guidance. See [the curriculum blueprint](docs/learning/NEXTGEN_CURRICULUM_BLUEPRINT.md). The Render API container startup seeds the default demo organisation `next-gen-for-earth-demo`; for a different organisation, run `python scripts/seed_nextgen_demo.py --organization-slug <organisation-slug>` explicitly.
+
+
+### Research workspace source library
+
+The authenticated research workspace includes a provenance-labelled view of published research entries from the organisation's public website, separate from organisation-owned studies and study-linked publication records. Researchers can search the public catalogue and create a new concept study through the existing governed workflow. See [research workspace operations](docs/operations/research-workspace.md).

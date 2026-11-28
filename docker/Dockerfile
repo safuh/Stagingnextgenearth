@@ -14,7 +14,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY --from=builder /uv /uvx /bin/
 
-RUN addgroup --system app && adduser --system --ingroup app app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libexpat1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && addgroup --system app \
+    && adduser --system --ingroup app app
 WORKDIR /app
 
 COPY pyproject.toml uv.lock README.md alembic.ini ./
@@ -24,7 +28,10 @@ COPY src ./src
 COPY alembic ./alembic
 COPY scripts ./scripts
 
+# CHIRPS area extraction decodes provider GeoTIFF rasters at runtime.
+# Pin the geospatial binary separately from the base application lock set.
 RUN uv sync --locked --no-dev --no-editable \
+    && uv pip install --python /app/.venv/bin/python "rasterio==1.4.3" \
     && chown -R app:app /app
 
 USER app

@@ -1,9 +1,11 @@
 """Read-only institutional-partner reporting with explicit role and privacy controls."""
 
+import csv
+import io
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,9 +16,11 @@ from stagingnextgenearth.platform.models import (
     ProgrammeIndicator,
     ProgrammeIndicatorMeasurement,
     ProgrammeParticipationRecord,
+    ProgrammePartner,
 )
 
 from .dependencies import get_session, membership_has_any_role, require_membership
+from .partner_access import partner_records_for_membership
 
 router = APIRouter(tags=["partner-reporting"])
 _MINIMUM_DISCLOSURE_COUNT = 5
@@ -60,11 +64,15 @@ async def get_partner_programme_report(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> PartnerProgrammeReport:
     """Return a deliberately minimised report only to institutional partners."""
-    if not await membership_has_any_role(session, membership, {"institutional_partner"}):
+    if not await membership_has_any_role(session, membership, {"institutional_partner", "funder"}):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            "Institutional partner access required",
+            "Institutional partner or funder access required",
         )
+    partners = await partner_records_for_membership(session, membership, organization_id)
+    partner_ids = [partner.id for partner in partners]
+    if not partner_ids:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "No active partner access grant exists")
     programme = await session.scalar(
         select(Programme).where(
             Programme.id == programme_id,
@@ -72,6 +80,16 @@ async def get_partner_programme_report(
         )
     )
     if programme is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Programme not found")
+    programme_access = await session.scalar(
+        select(ProgrammePartner.id).where(
+            ProgrammePartner.organization_id == organization_id,
+            ProgrammePartner.programme_id == programme_id,
+            ProgrammePartner.partner_id.in_(partner_ids),
+            ProgrammePartner.status.in_({"planned", "active"}),
+        )
+    )
+    if programme_access is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Programme not found")
 
     indicator_rows = await session.scalars(
@@ -161,4 +179,73 @@ async def get_partner_programme_report(
         programme_status=programme.status,
         indicators=indicators,
         participation=participation,
+    )
+
+
+def _csv_cell(value: object) -> str:
+    text = "" if value is None else str(value)
+    if text.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
+@router.get("/organizations/{organization_id}/programmes/{programme_id}/partner-reporting.csv")
+async def export_partner_programme_report(
+    organization_id: str,
+    programme_id: str,
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> Response:
+    """Export only the same partner-authorised, privacy-filtered report as the JSON route."""
+    report = await get_partner_programme_report(organization_id, programme_id, membership, session)
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "record_type",
+            "programme",
+            "name_or_group",
+            "unit",
+            "value",
+            "period_start",
+            "period_end",
+            "target",
+            "progress_percent",
+        ]
+    )
+    for indicator in report.indicators:
+        writer.writerow(
+            [
+                "indicator",
+                _csv_cell(report.programme_title),
+                _csv_cell(indicator.title),
+                _csv_cell(indicator.unit),
+                _csv_cell(indicator.latest_value),
+                _csv_cell(indicator.period_start),
+                _csv_cell(indicator.period_end),
+                _csv_cell(indicator.target_value),
+                _csv_cell(indicator.progress_percent),
+            ]
+        )
+    for participation_row in report.participation:
+        writer.writerow(
+            [
+                "aggregate_participation",
+                _csv_cell(report.programme_title),
+                _csv_cell(participation_row.participant_group),
+                "participants",
+                _csv_cell(participation_row.participant_count),
+                _csv_cell(participation_row.period_start),
+                _csv_cell(participation_row.period_end),
+                "",
+                "",
+            ]
+        )
+    return Response(
+        content="\ufeff" + buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="partner-programme-{programme_id}.csv"',
+            "Cache-Control": "private, no-store",
+        },
     )

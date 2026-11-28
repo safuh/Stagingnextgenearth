@@ -5,16 +5,25 @@ import argparse
 import asyncio
 import json
 import re
-from datetime import UTC, datetime
+import secrets
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from stagingnextgenearth.auth.passwords import PasswordHasher
 from stagingnextgenearth.core.config import get_settings
+from stagingnextgenearth.identity.models import User
+from stagingnextgenearth.platform.climate_public import (
+    ClimatePublicRelease,
+    ClimatePublicReleaseEvent,
+)
 from stagingnextgenearth.platform.models import (
-    InstitutionalPartner, LearningCourse, LearningLesson, LearningModule,
-    Organization, OrganizationPerson, Programme, PublicContentEntry,
+    InstitutionalPartner, LearningAssessment, LearningAssessmentAttempt, LearningCohort,
+    LearningCourse, LearningEnrollment, LearningLesson, LearningLessonCompletion,
+    LearningModule, Membership, MembershipRole, Organization, OrganizationPerson, Programme,
+    PublicContentEntry,
 )
 
 SOURCE = "https://nextgenforearth.org/"
@@ -180,8 +189,384 @@ PUBLICATIONS = [
 ]
 
 
+PUBLICATION_CONTEXT = {
+    "aware-but-unprepared-healthcare-workers-africa": (2026, "Climate & Health"),
+    "youth-inclusive-climate-health-research": (2025, "Youth & Climate"),
+    "seniors-climate-seasonality-busia-kilifi": (2025, "Kenya Field Study"),
+    "ten-new-insights-climate-science-2024": (2025, "Climate Science"),
+    "extreme-heat-pregnant-women-infants-kilifi": (2025, "Maternal Health"),
+    "heat-weather-warnings-pregnant-postpartum-kilifi": (2024, "Maternal Health"),
+    "art-adherence-barriers-nairobi": (2025, "Youth Health"),
+    "art-adherence-young-adults-kibera": (2026, "Youth Health"),
+    "too-hot-to-thrive-postpartum-kilifi": (2024, "Maternal Health"),
+    "mothers-get-really-exhausted-pregnancy-heat": (2023, "Maternal Health"),
+    "community-codesign-heat-exposure-kilifi": (2023, "Community Engagement"),
+    "dehydration-pregnant-women-newborns-rural-kenya": (2023, "Kenya Field Study"),
+}
+
+
+def _synthetic_climate_series(indicator: str) -> list[dict[str, object]]:
+    """Return deterministic monthly demo values; never represent them as observations."""
+    import math
+
+    points: list[dict[str, object]] = []
+    for index in range(72):
+        year, month = 2020 + index // 12, index % 12 + 1
+        observed_at = datetime(year, month, 15, tzinfo=UTC)
+        seasonal = math.cos(2 * math.pi * (month - 4) / 6)
+        if indicator == "precipitation":
+            value = 78 + 54 * seasonal + 7 * math.sin(index * 0.47)
+        else:
+            value = 24.2 + 3.1 * math.sin(2 * math.pi * (month - 2) / 12)
+            value += 0.25 * math.sin(index * 0.31)
+        points.append({"observed_at": observed_at.isoformat(), "value": round(value, 2)})
+    return points
+
+
+async def _seed_public_climate_demo(session, org: Organization, actor: str, now: datetime) -> None:
+    """Publish clearly labelled synthetic climate fixtures for the staging product demo."""
+    synthetic_notice = (
+        "SYNTHETIC STAGING DEMONSTRATION ONLY. Values are deterministic illustrative "
+        "fixtures, not measurements, forecasts, provider retrievals, or scientific findings. "
+        "Do not use for operational, policy, health, agricultural, or investment decisions."
+    )
+    region_names = ["Nairobi", "Kisumu", "Mombasa", "Garissa", "Kitui", "Kisii"]
+    specifications = [
+        {
+            "slug": "demo-kenya-monthly-rainfall",
+            "title": "Kenya rainfall rhythms — illustrative monthly series",
+            "summary": (
+                "A six-year synthetic monthly precipitation series used to demonstrate "
+                "regional comparison, time-series inspection and provenance in the public "
+                "climate intelligence experience."
+            ),
+            "indicator": "precipitation",
+            "unit": "mm/month",
+            "series": _synthetic_climate_series("precipitation"),
+            "regions": [
+                {"region": name, "value": round(64 + index * 7.5, 1), "coverage_pct": None}
+                for index, name in enumerate(region_names)
+            ],
+            "uncertainty": (
+                "Not estimated. Synthetic values have no observational uncertainty model."
+            ),
+        },
+        {
+            "slug": "demo-kenya-monthly-temperature",
+            "title": "Kenya near-surface temperature — illustrative monthly series",
+            "summary": (
+                "A six-year synthetic monthly 2 m air-temperature series used to demonstrate "
+                "indicator comparison, regional summaries and release-level metadata."
+            ),
+            "indicator": "air_temperature_2m",
+            "unit": "°C",
+            "series": _synthetic_climate_series("temperature"),
+            "regions": [
+                {"region": name, "value": round(21.8 + index * 0.55, 2), "coverage_pct": None}
+                for index, name in enumerate(region_names)
+            ],
+            "uncertainty": (
+                "Not estimated. Synthetic values have no observational uncertainty model."
+            ),
+        },
+    ]
+    for spec in specifications:
+        row = await session.scalar(select(ClimatePublicRelease).where(
+            ClimatePublicRelease.organization_id == org.id,
+            ClimatePublicRelease.slug == spec["slug"],
+            ClimatePublicRelease.version == 1,
+        ))
+        values = {
+            "title": spec["title"],
+            "summary": spec["summary"],
+            "state": "published",
+            "indicator": spec["indicator"],
+            "unit": spec["unit"],
+            "provider_id": "demo-synthetic",
+            "provider_product": "NextGen synthetic climate demonstration fixture",
+            "provider_version": "demo-v1",
+            "data_class": "synthetic_demo",
+            "geography_label": "Kenya — illustrative demonstration regions",
+            "geography_resolution": "Synthetic regional monthly series; no spatial observations",
+            "period_start": datetime(2020, 1, 15, tzinfo=UTC),
+            "period_end": datetime(2025, 12, 15, tzinfo=UTC),
+            "baseline": "Synthetic demonstration series; not a climate normal",
+            "aggregation_method": (
+                "Deterministic mathematical fixture generated for interface demonstration; "
+                "no provider data, spatial extraction, or measured observations."
+            ),
+            "coverage_pct": None,
+            "missingness_pct": None,
+            "uncertainty_summary": spec["uncertainty"],
+            "limitations": synthetic_notice,
+            "license_name": "Synthetic demonstration content",
+            "attribution": (
+                "NextGen For Earth staging demo. Generated synthetic values; no external "
+                "climate provider or observational source."
+            ),
+            "terms_url": None,
+            "citation_url": None,
+            "source_ingestion_run_id": None,
+            "series_json": spec["series"],
+            "regions_json": spec["regions"],
+            "published_by": actor,
+            "published_at": now,
+        }
+        if row is None:
+            row = ClimatePublicRelease(
+                organization_id=org.id,
+                slug=spec["slug"],
+                version=1,
+                created_by=actor,
+                **values,
+            )
+            session.add(row)
+            await session.flush()
+            session.add(ClimatePublicReleaseEvent(
+                organization_id=org.id,
+                release_id=row.id,
+                actor_user_id=actor,
+                action="demo_seeded_published",
+                from_state=None,
+                to_state="published",
+                note=synthetic_notice,
+            ))
+        else:
+            for key, value in values.items():
+                if key in {"published_by", "published_at"} and getattr(row, key) is not None:
+                    continue
+                setattr(row, key, value)
+
+    insight_slug = "demo-climate-seasonality-field-note"
+    insight_metadata = {
+        "release_slug": "demo-kenya-monthly-rainfall",
+        "publication_slug": "seniors-climate-seasonality-busia-kilifi",
+        "region": "Kenya — illustrative demonstration regions",
+        "indicator": "Monthly precipitation",
+        "evidence_note": (
+            "SYNTHETIC DEMO: this chart is generated fixture data. The linked SENIORS "
+            "publication is a separate published research output; it did not generate, "
+            "validate, or analyse these synthetic values."
+        ),
+    }
+    insight = await session.scalar(select(PublicContentEntry).where(
+        PublicContentEntry.organization_id == org.id,
+        PublicContentEntry.content_type == "climate_insight",
+        PublicContentEntry.slug == insight_slug,
+    ))
+    insight_values = {
+        "title": "From climate signal to research question",
+        "summary": (
+            "A product demonstration of how a public climate series can be connected to "
+            "a separately published research output without implying that one validates "
+            "or explains the other."
+        ),
+        "body": (
+            "This field note demonstrates evidence navigation across a synthetic monthly "
+            "rainfall series and a published study concerning climate seasonality and the "
+            "health of older adults in rural Busia and Kilifi. The series shown here is "
+            "generated solely for staging UX demonstration. It is not sourced from the "
+            "study, does not reproduce its findings, and supports no empirical association "
+            "or causal conclusion. Open the release for its complete synthetic-data notice "
+            "and inspect the DOI-linked publication for the actual research record."
+        ),
+        "metadata_json": insight_metadata,
+        "publication_state": "published",
+        "source_url": "https://doi.org/10.1136/bmjopen-2025-103956",
+        "source_label": "Synthetic staging demonstration linked to a public research listing",
+        "approved_by": actor,
+        "approved_at": now,
+        "published_at": now,
+        "updated_by": actor,
+    }
+    if insight is None:
+        session.add(PublicContentEntry(
+            organization_id=org.id,
+            content_type="climate_insight",
+            slug=insight_slug,
+            created_by=actor,
+            **insight_values,
+        ))
+    else:
+        for key, value in insight_values.items():
+            if key in {"approved_at", "published_at"} and getattr(insight, key) is not None:
+                continue
+            setattr(insight, key, value)
+
+
+async def _seed_learning_demo_accounts(session, org: Organization, actor: str, now: datetime) -> None:
+    """Create staging-only learner identities and distinct, completed curriculum journeys.
+
+    Synthetic accounts use reserved .test addresses and random undisclosed password
+    hashes. They are for staff reporting and demonstration only; the real owner account
+    also receives a learner role and an approved, in-progress enrolment.
+    """
+    specifications = [
+        ("demo.learner.research@demo.nextgenforearth.test", "early-career-researchers"),
+        ("demo.learner.health@demo.nextgenforearth.test", "healthcare-workers"),
+        ("demo.learner.youth@demo.nextgenforearth.test", "youth-climate-stewards"),
+        ("demo.learner.community@demo.nextgenforearth.test", "indigenous-community-knowledge"),
+    ]
+    courses = await session.scalars(
+        select(LearningCourse).where(
+            LearningCourse.organization_id == org.id,
+            LearningCourse.status == "published",
+        )
+    )
+    courses_by_slug = {course.slug: course for course in courses.all()}
+
+    owner_membership = await session.scalar(
+        select(Membership).where(
+            Membership.organization_id == org.id, Membership.user_id == actor
+        )
+    )
+    if owner_membership is None:
+        owner_membership = Membership(
+            organization_id=org.id, user_id=actor, role="admin", status="active"
+        )
+        session.add(owner_membership)
+        await session.flush()
+        session.add(MembershipRole(membership_id=owner_membership.id, role="admin"))
+    learner_role = await session.scalar(
+        select(MembershipRole.id).where(
+            MembershipRole.membership_id == owner_membership.id,
+            MembershipRole.role == "learner",
+        )
+    )
+    if learner_role is None:
+        session.add(MembershipRole(membership_id=owner_membership.id, role="learner"))
+
+    owner_course = courses_by_slug.get("early-career-researchers")
+    if owner_course is not None:
+        owner_enrollment = await session.scalar(
+            select(LearningEnrollment).where(
+                LearningEnrollment.course_id == owner_course.id,
+                LearningEnrollment.learner_id == actor,
+            )
+        )
+        if owner_enrollment is None:
+            owner_enrollment = LearningEnrollment(
+                course_id=owner_course.id,
+                learner_id=actor,
+                status="approved",
+                progress_percent=20,
+                reviewed_by=actor,
+                reviewed_at=now,
+            )
+            session.add(owner_enrollment)
+            await session.flush()
+            owner_lessons = await session.scalars(
+                select(LearningLesson)
+                .join(LearningModule, LearningModule.id == LearningLesson.module_id)
+                .where(LearningModule.course_id == owner_course.id)
+                .order_by(LearningModule.position, LearningLesson.position)
+                .limit(5)
+            )
+            for lesson in owner_lessons.all():
+                session.add(
+                    LearningLessonCompletion(
+                        enrollment_id=owner_enrollment.id, lesson_id=lesson.id
+                    )
+                )
+
+    hasher = PasswordHasher()
+    for identifier, course_slug in specifications:
+        course = courses_by_slug.get(course_slug)
+        if course is None:
+            continue
+        user = await session.scalar(select(User).where(User.identifier == identifier))
+        if user is None:
+            user = User(
+                identifier=identifier,
+                password_hash=hasher.hash(secrets.token_urlsafe(48)),
+            )
+            session.add(user)
+            await session.flush()
+
+        membership = await session.scalar(
+            select(Membership).where(
+                Membership.organization_id == org.id, Membership.user_id == user.id
+            )
+        )
+        if membership is None:
+            membership = Membership(
+                organization_id=org.id, user_id=user.id, role="learner", status="active"
+            )
+            session.add(membership)
+            await session.flush()
+            session.add(MembershipRole(membership_id=membership.id, role="learner"))
+        else:
+            role_exists = await session.scalar(
+                select(MembershipRole.id).where(
+                    MembershipRole.membership_id == membership.id,
+                    MembershipRole.role == "learner",
+                )
+            )
+            if role_exists is None:
+                session.add(MembershipRole(membership_id=membership.id, role="learner"))
+
+        enrollment = await session.scalar(
+            select(LearningEnrollment).where(
+                LearningEnrollment.course_id == course.id,
+                LearningEnrollment.learner_id == user.id,
+            )
+        )
+        if enrollment is None:
+            enrollment = LearningEnrollment(
+                course_id=course.id, learner_id=user.id, status="completed",
+                progress_percent=100, reviewed_by=actor, reviewed_at=now,
+            )
+            session.add(enrollment)
+            await session.flush()
+
+        lessons = await session.scalars(
+            select(LearningLesson)
+            .join(LearningModule, LearningModule.id == LearningLesson.module_id)
+            .where(LearningModule.course_id == course.id)
+        )
+        for lesson in lessons.all():
+            completed = await session.scalar(
+                select(LearningLessonCompletion.id).where(
+                    LearningLessonCompletion.enrollment_id == enrollment.id,
+                    LearningLessonCompletion.lesson_id == lesson.id,
+                )
+            )
+            if completed is None:
+                session.add(
+                    LearningLessonCompletion(
+                        enrollment_id=enrollment.id, lesson_id=lesson.id
+                    )
+                )
+
+        assessment = await session.scalar(
+            select(LearningAssessment).where(
+                LearningAssessment.course_id == course.id,
+                LearningAssessment.assessment_type == "quiz",
+            ).order_by(LearningAssessment.id)
+        )
+        if assessment is not None:
+            attempt = await session.scalar(
+                select(LearningAssessmentAttempt).where(
+                    LearningAssessmentAttempt.assessment_id == assessment.id,
+                    LearningAssessmentAttempt.learner_id == user.id,
+                )
+            )
+            if attempt is None:
+                session.add(
+                    LearningAssessmentAttempt(
+                        assessment_id=assessment.id, learner_id=user.id,
+                        submission={"demo_fixture": True, "source": "synthetic_staging_demo"},
+                        score=86,
+                        feedback="Synthetic demonstration result only; not a real learner assessment.",
+                        evaluated_by=actor, evaluated_at=now,
+                    )
+                )
+
+
+
 async def seed(slug: str) -> None:
-    engine = create_async_engine(get_settings().database_url)
+    settings = get_settings()
+    engine = create_async_engine(settings.database_url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session:
         org = await session.scalar(select(Organization).where(Organization.slug == slug))
@@ -365,9 +750,22 @@ async def seed(slug: str) -> None:
                 PublicContentEntry.content_type == "publication",
                 PublicContentEntry.slug == item_slug,
             ))
+            summary_parts = [part.strip() for part in summary.split(" · ")]
+            year, topic = PUBLICATION_CONTEXT[item_slug]
             publication_metadata = {
                 "source_status": "listed on the organisation's public website",
                 "source_capture": SOURCE,
+                "authors": summary_parts[0],
+                "publisher": summary_parts[1] if len(summary_parts) > 1 else None,
+                "year": year,
+                "year_provenance": (
+                    "Seed catalogue year; verify against the DOI landing page before treating as canonical."
+                ),
+                "editorial_topic": topic,
+                "editorial_topic_provenance": (
+                    "Editorial discovery tag assigned by the demo seed; not a source-reported keyword."
+                ),
+                "doi": doi.removeprefix("https://doi.org/"),
             }
             if entry is None:
                 entry = PublicContentEntry(
@@ -382,7 +780,11 @@ async def seed(slug: str) -> None:
                 session.add(entry)
             else:
                 entry.title, entry.summary = title, summary
-                entry.metadata_json = {**(entry.metadata_json or {}), **publication_metadata}
+                existing_metadata = {
+                    key: value for key, value in (entry.metadata_json or {}).items()
+                    if key != "topic"
+                }
+                entry.metadata_json = {**existing_metadata, **publication_metadata}
                 entry.publication_state = "published"
                 entry.source_url, entry.source_label = doi, "NextGen For Earth publication listing"
                 entry.approved_by, entry.approved_at, entry.published_at = actor, now, now
@@ -407,80 +809,228 @@ async def seed(slug: str) -> None:
                 programme.title, programme.summary = title, summary
                 if programme.status == "draft":
                     programme.status = "planned"
-        course_specs = [
-            (
-                "early-career-researchers", "Early Career Researchers",
-                "Research methods, systematic reviews, data management, evidence synthesis, grant writing and research ethics.",
-                "research-capacity-building",
-                [
-                    ("Research foundations", ["Research Methods & Study Design", "Data Collection & Management"]),
-                    ("Evidence and dissemination", ["Systematic Reviews", "Synthesising Evidence", "Grant Writing", "Research Ethics & Safeguarding"]),
-                ],
-            ),
-            (
-                "healthcare-workers", "Healthcare Workers",
-                "Climate-health fundamentals, heat impacts, extreme weather, service delivery, resilience and mental health.",
-                "healthcare-worker-training",
-                [
-                    ("Climate and health", ["Climate Change & Health Fundamentals", "Heat Impacts on Patient Care"]),
-                    ("Resilient services", ["Extreme Weather & Service Delivery", "Climate-Responsive Care", "Community Resilience Strategies", "Mental Health & Climate Stress"]),
-                ],
-            ),
-            (
-                "youth-climate-stewards", "Youth Climate Stewards",
-                "Climate science, environmental stewardship, restoration, peer mentorship and community engagement.",
-                "youth-climate-stewardship",
-                [
-                    ("Climate literacy and stewardship", ["Climate Science Fundamentals", "Environmental Stewardship", "Tree Planting & Restoration"]),
-                    ("Youth-led action", ["Peer-to-Peer Mentorship", "Community Engagement", "Mental Health Peer Support"]),
-                ],
-            ),
-        ]
-        for course_slug, title, description, programme_slug, modules in course_specs:
+        curriculum = json.loads(
+            (ROOT / "scripts" / "data" / "nextgen_curriculum_content.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        course_specs = curriculum["courses"]
+        for course_spec in course_specs:
             programme = await session.scalar(select(Programme).where(
-                Programme.organization_id == org.id, Programme.slug == programme_slug
+                Programme.organization_id == org.id,
+                Programme.slug == course_spec["programme_slug"],
             ))
             course = await session.scalar(select(LearningCourse).where(
-                LearningCourse.organization_id == org.id, LearningCourse.slug == course_slug
+                LearningCourse.organization_id == org.id,
+                LearningCourse.slug == course_spec["slug"],
             ))
             if course is None:
                 course = LearningCourse(
-                    organization_id=org.id, programme_id=programme.id if programme else None,
-                    title=title, slug=course_slug, description=description,
-                    category="Climate and research capacity", delivery_mode="blended",
-                    status="published", created_by=actor,
+                    organization_id=org.id,
+                    programme_id=programme.id if programme else None,
+                    title=course_spec["title"],
+                    slug=course_spec["slug"],
+                    description=course_spec["description"],
+                    category=course_spec["category"],
+                    delivery_mode="blended",
+                    status="published",
+                    created_by=actor,
                 )
                 session.add(course)
                 await session.flush()
             else:
-                course.title, course.description, course.status = title, description, "published"
-                if programme is not None:
-                    course.programme_id = programme.id
-            for module_position, (module_title, lessons) in enumerate(modules, start=1):
+                # A demo seed is a bootstrap, not a content deployment mechanism.
+                # Existing published courses may have staff edits; never overwrite them.
+                continue
+
+            for module_position, module_spec in enumerate(course_spec["modules"], start=1):
                 module = await session.scalar(select(LearningModule).where(
                     LearningModule.course_id == course.id,
                     LearningModule.position == module_position,
                 ))
                 if module is None:
                     module = LearningModule(
-                        course_id=course.id, title=module_title,
-                        description=f"{title}: {module_title}.", position=module_position,
+                        course_id=course.id,
+                        title=module_spec["title"],
+                        description=module_spec["description"],
+                        position=module_position,
                     )
                     session.add(module)
                     await session.flush()
-                for lesson_position, lesson_title in enumerate(lessons, start=1):
+                else:
+                    module.title = module_spec["title"]
+                    module.description = module_spec["description"]
+
+                for lesson_position, lesson_spec in enumerate(module_spec["lessons"], start=1):
                     lesson = await session.scalar(select(LearningLesson).where(
                         LearningLesson.module_id == module.id,
                         LearningLesson.position == lesson_position,
                     ))
                     if lesson is None:
-                        session.add(LearningLesson(
-                            module_id=module.id, title=lesson_title, content_type="text",
-                            content=f"Demo learning outline for {lesson_title}. Add organisation-approved learning resources, facilitator notes and assessments before live delivery.",
-                            duration_minutes=25, position=lesson_position,
-                        ))
+                        lesson = LearningLesson(
+                            module_id=module.id,
+                            title=lesson_spec["title"],
+                            content_type="text",
+                            content=lesson_spec["content"],
+                            resource_url=lesson_spec.get("resource_url"),
+                            duration_minutes=lesson_spec["duration_minutes"],
+                            position=lesson_position,
+                        )
+                        session.add(lesson)
+                    else:
+                        lesson.title = lesson_spec["title"]
+                        lesson.content_type = "text"
+                        lesson.content = lesson_spec["content"]
+                        lesson.resource_url = lesson_spec.get("resource_url")
+                        lesson.duration_minutes = lesson_spec["duration_minutes"]
+
+            assessment_spec = course_spec["assessment"]
+            assessment = await session.scalar(select(LearningAssessment).where(
+                LearningAssessment.course_id == course.id,
+                LearningAssessment.title == assessment_spec["title"],
+            ))
+            configuration = {"questions": assessment_spec["questions"]}
+            if assessment is None:
+                assessment = LearningAssessment(
+                    course_id=course.id,
+                    title=assessment_spec["title"],
+                    assessment_type="quiz",
+                    instructions=assessment_spec["instructions"],
+                    configuration=configuration,
+                    pass_mark=assessment_spec["pass_mark"],
+                    created_by=actor,
+                )
+                session.add(assessment)
+            else:
+                assessment.instructions = assessment_spec["instructions"]
+                assessment.configuration = configuration
+                assessment.pass_mark = assessment_spec["pass_mark"]
+        # Create one draft intake per programme so staff can walk through cohort
+        # setup without accidentally activating a real delivery group.
+        for course_spec in course_specs:
+            programme = await session.scalar(select(Programme).where(
+                Programme.organization_id == org.id,
+                Programme.slug == course_spec["programme_slug"],
+            ))
+            if programme is None:
+                continue
+            cohort_code = f"DEMO-{course_spec['slug'].upper()}"[:80]
+            cohort = await session.scalar(select(LearningCohort).where(
+                LearningCohort.organization_id == org.id,
+                LearningCohort.code == cohort_code,
+            ))
+            if cohort is None:
+                session.add(LearningCohort(
+                    organization_id=org.id,
+                    programme_id=programme.id,
+                    code=cohort_code,
+                    title=f"2027 pilot intake — {course_spec['title']}",
+                    description=(
+                        "Staging demonstration intake for staff onboarding and "
+                        "cohort-management walkthroughs. Draft only; no learner "
+                        "admissions or live delivery are implied."
+                    ),
+                    start_date=date(2027, 1, 12),
+                    end_date=date(2027, 3, 31),
+                    capacity=24,
+                    status="draft",
+                    created_by=actor,
+                ))
+
+        # Create a complete, staff-editable draft copy beside each published
+        # learner-facing course. Drafts are created once and are never reconciled
+        # on subsequent seed runs, so staff edits are preserved.
+        for course_spec in course_specs:
+            programme = await session.scalar(select(Programme).where(
+                Programme.organization_id == org.id,
+                Programme.slug == course_spec["programme_slug"],
+            ))
+            draft_slug = f"{course_spec['slug']}-authoring-draft"
+            draft_course = await session.scalar(select(LearningCourse).where(
+                LearningCourse.organization_id == org.id,
+                LearningCourse.slug == draft_slug,
+            ))
+            if draft_course is not None:
+                continue
+
+            draft_course = LearningCourse(
+                organization_id=org.id,
+                programme_id=programme.id if programme else None,
+                title=f"{course_spec['title']} — Authoring Draft",
+                slug=draft_slug,
+                description=(
+                    f"{course_spec['description']}\n\n"
+                    "STAFF AUTHORING COPY: This private draft mirrors the published "
+                    "pilot pathway for curriculum editing, review and learner-preview "
+                    "preparation. Changes here do not alter the published learner course."
+                ),
+                category=course_spec["category"],
+                delivery_mode="blended",
+                status="draft",
+                created_by=actor,
+            )
+            session.add(draft_course)
+            await session.flush()
+
+            for module_position, module_spec in enumerate(course_spec["modules"], start=1):
+                draft_module = LearningModule(
+                    course_id=draft_course.id,
+                    title=module_spec["title"],
+                    description=module_spec["description"],
+                    position=module_position,
+                )
+                session.add(draft_module)
+                await session.flush()
+                for lesson_position, lesson_spec in enumerate(
+                    module_spec["lessons"], start=1
+                ):
+                    session.add(LearningLesson(
+                        module_id=draft_module.id,
+                        title=lesson_spec["title"],
+                        content_type="text",
+                        content=lesson_spec["content"],
+                        resource_url=lesson_spec.get("resource_url"),
+                        duration_minutes=lesson_spec["duration_minutes"],
+                        position=lesson_position,
+                    ))
+
+            assessment_spec = course_spec["assessment"]
+            session.add(LearningAssessment(
+                course_id=draft_course.id,
+                title=f"{assessment_spec['title']} — Authoring Draft",
+                assessment_type="quiz",
+                instructions=assessment_spec["instructions"],
+                configuration={"questions": assessment_spec["questions"]},
+                pass_mark=assessment_spec["pass_mark"],
+                created_by=actor,
+            ))
+
+        learning_demo_seeded = bool(getattr(settings, "learning_demo_seed_allowed", False))
+        if learning_demo_seeded:
+            await _seed_learning_demo_accounts(session, org, actor, now)
+
+        climate_demo_seeded = settings.climate_demo_publication_allowed
+        if climate_demo_seeded:
+            await _seed_public_climate_demo(session, org, actor, now)
         await session.commit()
-        print(f"Loaded {len(PEOPLE)} people, {len(PARTNERS)} partners, {len(CONTENT) + len(PUBLICATIONS) + len(STORY)} CMS entries including {len(PUBLICATIONS)} publications, four programmes and {len(course_specs)} published learning courses.")
+        climate_demo_status = (
+            "two published synthetic climate demo releases"
+            if climate_demo_seeded
+            else "no synthetic climate fixtures (demo flag disabled or production)"
+        )
+        learner_demo_status = (
+            "owner learner access and four synthetic completed learner journeys"
+            if learning_demo_seeded
+            else "no synthetic learner identities (demo flag disabled or production)"
+        )
+        print(
+            f"Loaded {len(PEOPLE)} people, {len(PARTNERS)} partners, "
+            f"{len(CONTENT) + len(PUBLICATIONS) + len(STORY) + 1 + (1 if climate_demo_seeded else 0)} "
+            f"CMS entries including {len(PUBLICATIONS)} publications, four programmes, "
+            f"{len(course_specs)} learning pathway records and "
+            f"{len(course_specs)} staff authoring-draft records, {learner_demo_status}, "
+            f"and {climate_demo_status}."
+        )
     await engine.dispose()
 
 if __name__ == "__main__":
