@@ -37,6 +37,7 @@ Demonstrate one coherent organisational platform: a public website backed by gov
    - State the synthetic-data disclosure before interpreting any chart: these values are deterministic product fixtures, not measured climate conditions, provider retrievals, forecasts or scientific findings.
    - Open each release detail to inspect the time series, regional summaries, data classification, method and limitations. The linked SENIORS publication is separate research context and does not validate or analyse the synthetic values.
    - In the authenticated Climate Studio, show bounded CHIRPS ingestion, provider-run history, sample inspection, independent quality review and the real release workflow. Only call a run live when a provider request actually succeeds.
+- M175 durable queue/worker infrastructure is deployed, but queue mode remains disabled until a dedicated worker is provisioned and accepted. Use the existing bounded synchronous provider workflow for demonstrations; do not claim queued jobs are being executed.
    - Open Research → Configure ODK Central; show the encrypted connection summary, project form catalogue, explicit form mappings and recent sync history. Use the loopback simulator only when no non-production Central account is available, and label its records synthetic.
 
 6. **Founder / executive overview and CMS (3 min)**
