@@ -613,14 +613,28 @@ Synthetic `.test` learner identities have random undisclosed password hashes and
 - [ ] Configure SMTP and Google OAuth secrets and complete real-mail/real-Google staging acceptance.
 - [ ] Complete programme-scoped staff/researcher/partner policy enforcement before advertising those scopes.
 
-## M174 — Funder and institutional partner operations
-
-- [ ] Complete prospect, invitation, due-diligence, approval, agreement, grant, deliverable, reporting, renewal and closeout workflows.
-- [ ] Add a least-privilege funder portal and organisation-scoped funder permissions.
-- [ ] Link partner/funder commitments and deliverables to approved programme, research and climate evidence.
-
 ## M175 — Research and climate intelligence
 
 - [ ] Complete provider-backed research discovery, governance, ingestion, quality review and reproducible analysis workflows.
 - [ ] Complete regional climate products with explicit units, coverage, baselines, uncertainty, missingness, licensing and provenance.
 - [ ] Publish evidence-backed reports and keep synthetic staging fixtures separate from observed data and funder outcomes.
+
+## M174 — Verified partner and funder operations
+
+- [x] Explicit partner-to-membership access grants with revocation and audit events.
+- [x] Partner/funder invitations bound to verified, active partner records and consented contacts.
+- [x] Programme listings and partner reports filtered to the linked partner record.
+- [x] Funder-only award, budget-line and ledger reporting; currency-safe totals and deliverable visibility.
+- [x] Due-diligence review lifecycle with failed/overdue checks blocking external portal access.
+- [x] Agreement draft/review/approval/signature/activation/closeout state machine.
+- [x] Partner/funder portal and administration workflows.
+- [x] Partner-authorised programme and funder portfolio CSV exports with formula-injection protection and private/no-store responses.
+- [x] PostgreSQL/PostGIS migration validation through revision 0073_partner_governance.
+- [x] Focused partner/funder integration tests pass, including remediation and renewed screening.
+- [x] Ruff and MyPy pass; frontend typecheck and ESLint pass.
+- [x] Production frontend build, including static page generation and standalone tracing.
+- [ ] Finish the full backend suite and required GitHub CI matrix.
+- [ ] Push, run required GitHub CI and deploy both Render services.
+- [ ] Complete authenticated staging acceptance with actual partner/funder accounts.
+
+**Status: core implementation and focused tests complete locally; full-suite/CI and staging acceptance remain.** See docs/operations/partner-and-funder-management.md.

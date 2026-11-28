@@ -17,6 +17,8 @@ from stagingnextgenearth.core.errors import BackboneError
 from stagingnextgenearth.identity.models import IdentityActionToken, User
 from stagingnextgenearth.identity.refresh_tokens import RefreshToken
 from stagingnextgenearth.platform.models import (
+    InstitutionalPartner,
+    InstitutionalPartnerContact,
     LearningCohort,
     LearningCourse,
     LearningEnrollment,
@@ -24,6 +26,7 @@ from stagingnextgenearth.platform.models import (
     MembershipRole,
     Organization,
     OrganizationAuditEvent,
+    PartnerMembershipAccess,
     Programme,
 )
 
@@ -58,6 +61,7 @@ class InvitationCreate(BaseModel):
     programme_id: str | None = Field(default=None, max_length=36)
     course_id: str | None = Field(default=None, max_length=36)
     cohort_id: str | None = Field(default=None, max_length=36)
+    partner_id: str | None = Field(default=None, max_length=36)
     message: str | None = Field(default=None, max_length=1000)
 
 
@@ -247,6 +251,64 @@ async def create_onboarding_invitation(
     organization = await session.get(Organization, organization_id)
     if organization is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Organisation not found")
+    partner_roles = set(roles) & {"institutional_partner", "funder"}
+    if partner_roles:
+        if len(roles) != 1 or len(partner_roles) != 1:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "Partner and funder invitations must assign exactly one external role",
+            )
+        if body.partner_id is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "Partner and funder invitations must be linked to a verified partner record",
+            )
+        partner_record = await session.scalar(
+            select(InstitutionalPartner).where(
+                InstitutionalPartner.id == body.partner_id,
+                InstitutionalPartner.organization_id == organization_id,
+            )
+        )
+        if partner_record is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Partner not found in this organisation")
+        if (
+            partner_record.relationship_status != "active"
+            or partner_record.verification_state != "verified"
+        ):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Only verified, active partner records can receive portal invitations",
+            )
+        if ("funder" in partner_roles) != (partner_record.partner_type == "funder"):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "The invited role must match the verified partner record type",
+            )
+        authorised_contact = await session.scalar(
+            select(InstitutionalPartnerContact.id).where(
+                InstitutionalPartnerContact.organization_id == organization_id,
+                InstitutionalPartnerContact.partner_id == partner_record.id,
+                func.lower(InstitutionalPartnerContact.email) == email,
+                InstitutionalPartnerContact.status == "active",
+                InstitutionalPartnerContact.contact_permission.is_(True),
+                InstitutionalPartnerContact.permission_recorded_at.is_not(None),
+            )
+        )
+        if authorised_contact is None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Invitees must be active partner contacts with recorded permission to be contacted",
+            )
+        if body.programme_id or body.course_id or body.cohort_id:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "Partner and funder invitations use partner-record scope, not learner course scope",
+            )
+    elif body.partner_id is not None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "A partner record can only be assigned with an institutional_partner or funder role",
+        )
     if body.programme_id is not None:
         programme = await session.scalar(
             select(Programme).where(
@@ -321,6 +383,7 @@ async def create_onboarding_invitation(
             "programme_id": body.programme_id,
             "course_id": body.course_id,
             "cohort_id": body.cohort_id,
+            "partner_id": body.partner_id,
         }.items()
         if value is not None
     }
@@ -665,6 +728,50 @@ async def accept_onboarding_invitation(
     await session.flush()
     for role in roles:
         session.add(MembershipRole(membership_id=membership.id, role=role))
+    partner_id = scope.get("partner_id")
+    if isinstance(partner_id, str):
+        partner_record = await session.scalar(
+            select(InstitutionalPartner).where(
+                InstitutionalPartner.id == partner_id,
+                InstitutionalPartner.organization_id == record.organization_id,
+                InstitutionalPartner.relationship_status == "active",
+                InstitutionalPartner.verification_state == "verified",
+            )
+        )
+        if partner_record is None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "The invited partner record is no longer active and verified",
+            )
+        if ("funder" in roles) != (partner_record.partner_type == "funder"):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "The partner record no longer matches the invited role",
+            )
+        authorised_contact = await session.scalar(
+            select(InstitutionalPartnerContact.id).where(
+                InstitutionalPartnerContact.organization_id == record.organization_id,
+                InstitutionalPartnerContact.partner_id == partner_record.id,
+                func.lower(InstitutionalPartnerContact.email) == record.email,
+                InstitutionalPartnerContact.status == "active",
+                InstitutionalPartnerContact.contact_permission.is_(True),
+                InstitutionalPartnerContact.permission_recorded_at.is_not(None),
+            )
+        )
+        if authorised_contact is None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Partner contact permission was withdrawn before invitation acceptance",
+            )
+        session.add(
+            PartnerMembershipAccess(
+                organization_id=record.organization_id,
+                membership_id=membership.id,
+                partner_id=partner_record.id,
+                status="active",
+                created_by=record.created_by_user_id or user.id,
+            )
+        )
     if "learner" in roles and isinstance(course_id, str):
         enrollment = await session.scalar(
             select(LearningEnrollment)

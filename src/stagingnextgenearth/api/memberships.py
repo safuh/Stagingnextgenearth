@@ -420,9 +420,10 @@ class MembershipRolesUpdate(BaseModel):
             "researcher",
             "youth_volunteer",
             "institutional_partner",
+            "funder",
             "learner",
         ]
-    ] = Field(min_length=1, max_length=9)
+    ] = Field(min_length=1, max_length=10)
 
 
 @router.patch("/{membership_id}/roles", response_model=MembershipRead)

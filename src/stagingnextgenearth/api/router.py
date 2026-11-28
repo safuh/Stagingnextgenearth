@@ -27,6 +27,8 @@ from .organizations import router as organizations_router
 from .odk import router as odk_router
 from .odk_connections import router as odk_connections_router
 from .partner_reporting import router as partner_reporting_router
+from .partner_access_admin import router as partner_access_admin_router
+from .partner_governance import router as partner_governance_router
 from .programme_deliverables import router as programme_deliverables_router
 from .programme_indicators import router as programme_indicators_router
 from .programme_operations import router as programme_operations_router
@@ -60,6 +62,8 @@ api_router.include_router(oauth_router)
 api_router.include_router(organizations_router)
 api_router.include_router(organization_people_router)
 api_router.include_router(institutional_partners_router)
+api_router.include_router(partner_access_admin_router)
+api_router.include_router(partner_governance_router)
 api_router.include_router(public_content_router)
 api_router.include_router(memberships_router)
 api_router.include_router(employment_applications_router)

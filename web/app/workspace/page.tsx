@@ -315,8 +315,8 @@ export default function WorkspacePage() {
                   {membershipRoles.includes("youth_volunteer") && (
                     <Link href="/workspace/youth">Youth & volunteer portal →</Link>
                   )}
-                  {membershipRoles.includes("institutional_partner") && (
-                    <Link href="/workspace/partner">Institutional partner portal →</Link>
+                  {membershipRoles.some((role) => ["institutional_partner", "funder"].includes(role)) && (
+                    <Link href="/workspace/partner">Partner & funder portal →</Link>
                   )}
                   {membershipRoles.includes("programme_manager") && (
                     <Link href="/workspace/administration/applications">Review volunteer applications →</Link>
