@@ -19,7 +19,7 @@ The objective is to establish one organisational source of truth, not to replace
 
 ## 3. What is already implemented in the repository
 
-The current feature branch contains substantial platform foundations:
+The staging product contains substantial platform foundations:
 
 - FastAPI, PostgreSQL/PostGIS, Next.js, Docker and Render deployment architecture.
 - Organisation membership, roles, invitations, founder/admin governance and audit history.
@@ -31,7 +31,7 @@ The current feature branch contains substantial platform foundations:
 - ODK Central connector and sync workflows; live acceptance requires a separately configured test Central project.
 - Learning course/module/lesson, enrolment, assessment, progress, mentorship, attendance and certificate foundations.
 
-This is a repository-level status statement. Live staging acceptance is a separate release gate.
+This is a product/repository status statement. Live staging deployments are verified, but human browser, authenticated role and provider acceptance remain separate release gates.
 
 ## 4. Research and climate intelligence — first product priority
 
@@ -57,7 +57,7 @@ The staging hub is populated with two published synthetic demonstration releases
 
 ## 6. Learning and curriculum — second product priority
 
-The demo seed now publishes four pilot tracks with 28 modules and 86 substantive lessons, further-reading links and four formative quizzes. A separate M172 local implementation adds a dedicated `/learners/sign-in` surface, an additive learner role for the canonical owner/admin, and four synthetic reporting identities that each complete a different published curriculum. The `.test` identities are non-loginable staging fixtures, not actual participants or outcome evidence. The changes are not yet merged or deployed. The content remains a subject-matter review pilot rather than accredited or finally approved instructional material:
+The demo seed now publishes four pilot tracks with 28 modules and 86 substantive lessons, further-reading links and four formative quizzes. A separate M172 local implementation adds a dedicated `/learners/sign-in` surface, an additive learner role for the canonical owner/admin, and four synthetic reporting identities that each complete a different published curriculum. The `.test` identities are non-loginable staging fixtures, not actual participants or outcome evidence. The learner portal and synthetic reporting journeys are merged and deployed to staging. The content remains a subject-matter review pilot rather than accredited or finally approved instructional material:
 
 1. Research Methods and Evidence Practice.
 2. Climate and Health Resilience.
@@ -75,7 +75,7 @@ Each curriculum is designed around measurable outcomes, lesson plans, practical 
 - Complete end-to-end learner assessment, progress and certificate acceptance; verify certificate wording does not imply accreditation.
 - Build leadership impact reporting that distinguishes inputs, activities, outputs, outcomes and long-term impact.
 - Complete partner/funder reporting, evidence exports and grant reporting.
-- Replace existing-account-only membership invitations with one-time email onboarding links, verified-email/password setup, password reset and Google OIDC; configure the email delivery provider and sender domain before enabling real invitations.
+- Invitation-first onboarding, email verification, password recovery/change and Google OIDC flows are implemented; configure and test the SMTP sender and Google OAuth credentials before claiming real email delivery or Google sign-in acceptance.
 - Complete browser end-to-end tests, security/privacy/safeguarding review, observability, alerting, backup automation and restore drills.
 
 ## 8. Evidence and integrity
@@ -161,3 +161,20 @@ The next learning-operations increment is being implemented on branch `feat/lear
 The staging portal now separates public course discovery from dedicated learner sign-in. Administrators can demonstrate learner progress using four synthetic learner journeys across four published curricula. The owner account has additive learner access without losing administrative privileges. Synthetic progress is illustrative only.
 
 Secure onboarding is the next release: invitation-by-email, password setup, verified email, Google OIDC and account recovery. Real email and Google provider credentials remain deployment prerequisites.
+
+
+## Live staging product snapshot — 28 November 2026
+
+- **Public portal:** https://nextgen-web-upag.onrender.com/
+- **API health:** https://nextgen-api-au53.onrender.com/api/health
+- **Climate Intelligence:** https://nextgen-web-upag.onrender.com/climate-intelligence
+- **Learner portal:** https://nextgen-web-upag.onrender.com/learners/
+- **Dedicated learner sign-in:** https://nextgen-web-upag.onrender.com/learners/sign-in
+- **Research workspace:** https://nextgen-web-upag.onrender.com/workspace/research
+- **Climate Studio:** https://nextgen-web-upag.onrender.com/workspace/research/climate
+
+The Render web and API services are live on staging deployment commit `efdb4216934f2510b32d76d8e28afb3ad8b885d8`. The API startup logs confirm demo bootstrap; the current staging seed contains 34 people, 9 partner records, 40 CMS entries (including 12 publications), 4 programmes, 4 learning pathways, 4 staff authoring drafts, owner learner access, 4 synthetic completed learner journeys and 2 published synthetic climate demo releases. Counts are staging records, not independently verified impact.
+
+The M175 durable climate ingestion queue schema/API/worker implementation is deployed, but queue mode remains disabled until a dedicated Background Worker is separately provisioned and accepted. Use the bounded synchronous provider workflow for the demo. The two public climate releases are deterministic synthetic fixtures, not measured climate conditions, provider retrievals, forecasts or scientific findings.
+
+The four-track curriculum is a substantive pilot (28 modules, 86 lessons, 4 formative quizzes) and requires subject-matter, clinical, safeguarding, accessibility and community review; it is not accredited training. SMTP delivery and Google OAuth require real deployment credentials and end-to-end acceptance.
