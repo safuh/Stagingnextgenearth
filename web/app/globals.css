@@ -20,6 +20,7 @@ button, input { font: inherit; }
 .topbar nav { display: flex; gap: 36px; color: #58665f; font-size: 13px; }
 .topbar nav a:hover, .text-link:hover { color: #799d46; }
 .nav-cta { border: 1px solid var(--line); padding: 12px 17px; font-size: 12px; font-weight: 600; }
+.mobile-nav-toggle { display: none; }
 .nav-cta span { margin-left: 10px; }
 .hero { min-height: 620px; padding: 84px 7.2% 92px; display: grid; grid-template-columns: 1fr 1.02fr; gap: 6%; align-items: center; }
 .eyebrow { font-size: 10px; letter-spacing: 2px; font-weight: 700; color: #748178; }
@@ -96,8 +97,47 @@ footer .brand-mark { width: 26px; height: 26px; font-size: 15px; }
   .access-section { padding: 80px 7.2%; grid-template-columns: 1fr 340px; gap: 5%; }
 }
 @media (max-width: 640px) {
-  .topbar { height: 70px; padding: 0 5%; }
-  .topbar nav { display: none; }
+  .topbar { position: relative; z-index: 30; height: 70px; padding: 0 5%; }
+  .topbar nav.main-nav { display: none; }
+  .topbar nav.main-nav.is-open {
+    position: absolute;
+    top: 69px;
+    left: 0;
+    right: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 8px 6% 14px;
+    border-bottom: 1px solid var(--line);
+    background: #fbfcf8;
+    box-shadow: 0 16px 30px rgba(24,42,37,.12);
+  }
+  .topbar nav.main-nav.is-open a {
+    padding: 13px 0;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .topbar nav.main-nav.is-open a:last-child { border-bottom: 0; }
+  .mobile-nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink);
+    font-size: 11px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .mobile-nav-toggle:focus-visible, .topbar nav.main-nav a:focus-visible {
+    outline: 3px solid rgba(118,152,77,.42);
+    outline-offset: 3px;
+  }
   .nav-cta { padding: 10px; font-size: 10px; }
   .hero { padding: 65px 6% 60px; grid-template-columns: 1fr; gap: 42px; }
   .hero-art { height: 300px; }

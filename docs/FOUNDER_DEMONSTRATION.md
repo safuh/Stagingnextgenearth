@@ -215,3 +215,8 @@ Use the public entry points `/volunteer/apply` and `/employment/apply` from the 
 M172 is merged and deployed to staging. The learner portal has a dedicated sign-in page; the canonical owner/admin has additive learner access; four reserved synthetic `.test` learners demonstrate completed progress across four published curricula. These synthetic records are clearly illustrative and are not programme participants or impact evidence. Public account registration is disabled in production.
 
 M173 adds invitation-first onboarding, email verification, password recovery/change, Google OIDC and account security controls. SMTP and Google OAuth secrets still need to be configured before real invitation delivery and Google sign-in can be demonstrated. See `IDENTITY_OPERATIONS.md`.
+
+
+## Mobile and deployment handover update — 28 November 2026
+
+The public homepage now keeps its full primary navigation available on narrow screens through an accessible menu toggle. The expandable menu exposes platform, programmes, research, climate intelligence, activities, volunteer, careers and staff sign-in routes; keyboard focus remains visible. For all deployment credentials and provider setup, use [`deployment/RENDER_SECRETS_AND_PROVIDER_KEYS.md`](deployment/RENDER_SECRETS_AND_PROVIDER_KEYS.md). Enter provider credentials in the Render API service Environment page only; the web service should contain only its server-side BFF URL and non-secret organisation slug.

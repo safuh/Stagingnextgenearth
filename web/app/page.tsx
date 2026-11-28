@@ -127,6 +127,7 @@ export default function HomePage() {
   const [publicCourses, setPublicCourses] = useState<PublicCourse[]>([]);
   const [signedIn, setSignedIn] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -187,17 +188,28 @@ export default function HomePage() {
           <span className="brand-mark">N</span>
           <span>nextgen<span className="brand-light">for</span>earth</span>
         </Link>
-        <nav aria-label="Main navigation">
-          <a href="#platform">Platform</a>
-          <a href="#programmes">Programmes</a>
-          <a href="#research">Research</a>
-          <Link href="/climate-intelligence">Climate intelligence</Link>
-          <a href="#activities">Activities</a>
-          <a href="/volunteer/apply">Volunteer</a>
-          <a href="/employment/apply">Careers</a>
-          <a href="/staff/login">Staff sign in</a>
+        <nav className={mobileNavOpen ? "main-nav is-open" : "main-nav"} aria-label="Main navigation" id="main-navigation">
+          <a href="#platform" onClick={() => setMobileNavOpen(false)}>Platform</a>
+          <a href="#programmes" onClick={() => setMobileNavOpen(false)}>Programmes</a>
+          <a href="#research" onClick={() => setMobileNavOpen(false)}>Research</a>
+          <Link href="/climate-intelligence" onClick={() => setMobileNavOpen(false)}>Climate intelligence</Link>
+          <a href="#activities" onClick={() => setMobileNavOpen(false)}>Activities</a>
+          <a href="/volunteer/apply" onClick={() => setMobileNavOpen(false)}>Volunteer</a>
+          <a href="/employment/apply" onClick={() => setMobileNavOpen(false)}>Careers</a>
+          <a href="/staff/login" onClick={() => setMobileNavOpen(false)}>Staff sign in</a>
         </nav>
-        <a className="nav-cta" href="#access">Access platform <span aria-hidden="true">↗</span></a>
+        <button
+          className="mobile-nav-toggle"
+          type="button"
+          aria-expanded={mobileNavOpen}
+          aria-controls="main-navigation"
+          aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+          onClick={() => setMobileNavOpen((open) => !open)}
+        >
+          <span aria-hidden="true">{mobileNavOpen ? "×" : "☰"}</span>
+          {mobileNavOpen ? "Close" : "Menu"}
+        </button>
+        <a className="nav-cta" href="#access" onClick={() => setMobileNavOpen(false)}>Access platform <span aria-hidden="true">↗</span></a>
       </header>
 
       <section className="hero" id="platform">

@@ -2,6 +2,8 @@
 
 This repository includes `render.yaml` for a two-service deployment (Next.js web and FastAPI API) with a managed private Render PostgreSQL database. The web app calls the API through its same-origin Next.js proxy. The API is a separate Render web service with its own public hostname for health checks and controlled bootstrap; its protected routes still require authentication. Never expose database credentials or JWT secrets to the browser.
 
+**Credential setup:** use [Render secrets and provider API-key configuration](RENDER_SECRETS_AND_PROVIDER_KEYS.md) for the exact service, variable names, provider requirements, generation commands and safe setup order. That guide distinguishes actual credentials from providers that do not require keys.
+
 ## Before deploying
 
 1. Push the reviewed branch to GitHub. Confirm the repository includes `render.yaml`, both Dockerfiles, migrations, and the captured media assets.
@@ -36,7 +38,7 @@ printf 'Founder password: '
 stty -echo
 IFS= read -r BOOTSTRAP_ADMIN_PASSWORD
 stty echo
-printf '\n'
+printf '\\n'
 export BOOTSTRAP_ADMIN_IDENTIFIER BOOTSTRAP_ADMIN_PASSWORD
 export BOOTSTRAP_API_URL='https://<api-host>/api'
 export BOOTSTRAP_ORGANIZATION_NAME='Next Gen For Earth'
@@ -53,8 +55,8 @@ The script uses API workflows and is designed to be rerun safely. Keep the passw
 The importer accepts either the organisation slug or UUID:
 
 ```bash
-uv run python -m scripts.import_nextgen_website \
-  --organization-slug next-gen-for-earth-demo \
+uv run python -m scripts.import_nextgen_website \\
+  --organization-slug next-gen-for-earth-demo \\
   --publish-website-content
 ```
 

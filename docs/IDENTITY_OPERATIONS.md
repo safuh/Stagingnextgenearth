@@ -107,3 +107,8 @@ Credential endpoints and Google authorization start/callback are subject to the 
 - The migration integration test passed against a disposable PostgreSQL 17/PostGIS 3.5 database. Production migration acceptance remains a separate release gate.
 - Programme/course scopes for staff, researchers and partners need end-to-end policy enforcement across their APIs before they can be offered as restricted staff invitations.
 - M174 completes partner/funder lifecycle, agreements, deliverables and reporting. M175 completes research and climate intelligence integration and evidence-backed reporting.
+
+
+## Deployment credential reference
+
+For the exact Render service locations, SMTP and Google OAuth variables, local `.env` examples, Copernicus CDS setup, ODK encryption, private object storage and secret rotation guidance, see [`deployment/RENDER_SECRETS_AND_PROVIDER_KEYS.md`](deployment/RENDER_SECRETS_AND_PROVIDER_KEYS.md). Configure SMTP and Google credentials on the API service only; do not expose them through Next.js `NEXT_PUBLIC_*` variables.
