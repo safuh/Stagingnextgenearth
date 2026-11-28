@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     environment: Environment = Environment.DEVELOPMENT
     deployment_stage: DeploymentStage = DeploymentStage.DEVELOPMENT
     climate_demo_seed_enabled: bool = False
+    climate_ingestion_queue_enabled: bool = False
     learning_demo_seed_enabled: bool = False
     public_registration_enabled: bool | None = None
     debug: bool = False

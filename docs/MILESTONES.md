@@ -633,8 +633,27 @@ Synthetic `.test` learner identities have random undisclosed password hashes and
 - [x] Focused partner/funder integration tests pass, including remediation and renewed screening.
 - [x] Ruff and MyPy pass; frontend typecheck and ESLint pass.
 - [x] Production frontend build, including static page generation and standalone tracing.
-- [ ] Finish the full backend suite and required GitHub CI matrix.
-- [ ] Push, run required GitHub CI and deploy both Render services.
+- [x] Required GitHub CI matrix passes on the final PR head (Python 3.11/3.12/3.13, geospatial, operations scripts and web).
+- [x] PR #177 merged to main as \`b34cd850d6f30aa49482eb4febe2f5c29c86e717\`.
+- [ ] Deploy both Render services after workspace confirmation.
 - [ ] Complete authenticated staging acceptance with actual partner/funder accounts.
 
-**Status: core implementation and focused tests complete locally; full-suite/CI and staging acceptance remain.** See docs/operations/partner-and-funder-management.md.
+**Status: implementation and focused tests complete; required CI passed and PR #177 is merged. Render deployment and authenticated partner/funder staging acceptance remain.** See docs/operations/partner-and-funder-management.md.
+
+
+## M175 — Durable research and climate provider operations (in progress)
+
+- [x] Add durable queued climate ingestion records with validated request payloads and persisted retry metadata.
+- [x] Add tenant-scoped queue submission and individual job status APIs behind a disabled-by-default feature flag.
+- [x] Add a separate database-polled worker with SKIP LOCKED claiming, 20-minute leases, abandoned-job recovery and bounded retries.
+- [x] Preserve atomic observation persistence and the existing independent quality-review/publication gates.
+- [x] Add Climate Studio polling for queued/running jobs and attempt visibility.
+- [x] Add operational documentation and a separate Render worker deployment procedure.
+- [x] Verify migration 0074 upgrade/downgrade/re-upgrade on PostgreSQL/PostGIS.
+- [x] Focused worker, queue API, existing climate ingestion and persistence tests pass (41 tests including the public-release schema regression).
+- [x] Complete worker, queue API, existing climate ingestion, persistence and public-release schema regression tests (41 passed).
+- [x] Ruff, MyPy, frontend typecheck, ESLint, frontend unit tests (22 passed) and Next.js production build.
+- [ ] Re-run the full backend suite after fixing the raw-SQL fixture default regression (prior run: 334 passed, 4 skipped, 1 failed; the isolated failing test now passes).
+- [ ] Run and pass all required GitHub CI jobs.
+- [ ] Confirm Render workspace and approve a billable Background Worker before enabling queue mode.
+- [ ] Run authenticated staging acceptance with a real provider job, retry/recovery path, independent review and public release workflow.

@@ -121,3 +121,59 @@ deployment should put a durable queue and worker behind the same provider and
 persistence contracts, with per-tenant concurrency quotas, retry policy,
 cancellation and operational alerting. Edge-level rate limiting remains
 required.
+
+## Durable queued ingestion (M175)
+
+A database-backed queue is available for deployments that run a dedicated
+climate worker. It is deliberately disabled by default.
+
+Enable \`CLIMATE_INGESTION_QUEUE_ENABLED=true\` only after provisioning the
+separate worker process. The API then accepts bounded requests at:
+
+\`POST /api/organizations/{organization_id}/climate-ingestion/queue\`
+
+The response is HTTP 202 and contains the durable run ID and \`queued\` status.
+Read an individual job at:
+
+\`GET /api/organizations/{organization_id}/climate-ingestion/jobs/{run_id}\`
+
+The existing organisation-scoped ingestion ledger also reports queued,
+running, completed and failed jobs. The Climate Studio refreshes the ledger
+automatically while a queued or running job exists.
+
+The worker command is:
+
+\`\`\`bash
+python -m stagingnextgenearth.workers.run_climate_ingestion \\
+  --batch-size 2 \\
+  --poll-interval-seconds 5
+\`\`\`
+
+The worker uses PostgreSQL \`FOR UPDATE SKIP LOCKED\` to claim work without
+serialising unrelated jobs. Each claim has a 20-minute lease, renewed every
+minute during provider I/O; abandoned running jobs become eligible for
+recovery after lease expiry. Provider
+failures are retried with 15- and 30-second delays (bounded by a five-minute
+maximum) up to the persisted three-attempt limit. Completed observation writes remain
+atomic within the provider-run transaction. A worker crash cannot expose a
+partially persisted observation batch.
+
+The queue payload is a validated, allow-listed provider request. Arbitrary
+URLs, provider credentials and client-selected worker commands are never
+accepted. Job reads remain tenant-scoped. The queue endpoint returns HTTP 503
+while the feature flag is off, and the worker refuses to start unless the same
+flag is enabled.
+
+### Render worker provisioning
+
+Provision a separate Background Worker using the same API Dockerfile and
+database connection. Use the command above, the Frankfurt region, and the
+same environment/database settings as \`nextgen-api\`; set
+\`CLIMATE_INGESTION_QUEUE_ENABLED=true\` on both the API and worker. Do not run
+the worker inside the API web process. Render Background Workers require a
+billable instance; confirm the workspace and plan before creating one.
+
+Until the worker is provisioned and health/queue acceptance has passed, leave
+the feature flag disabled and continue using the existing bounded synchronous
+endpoint. A queued job without a live worker must never be presented as
+processing.

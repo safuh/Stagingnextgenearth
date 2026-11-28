@@ -100,7 +100,6 @@ def test_ingestion_model_rejects_both_spatial_scopes() -> None:
         )
 
 
-
 @pytest.mark.asyncio
 async def test_chirps_guard_enforces_persisted_cooldown_between_runs(
     monkeypatch: pytest.MonkeyPatch,
@@ -219,6 +218,11 @@ async def test_chirps_provider_block_response_includes_retry_after(
         fetch=lambda _request: None,
     )
     monkeypatch.setattr(climate_ingestion_api, "membership_has_any_role", allow_ingestion)
+    monkeypatch.setattr(
+        climate_ingestion_api,
+        "get_settings",
+        lambda: SimpleNamespace(climate_ingestion_queue_enabled=True),
+    )
     monkeypatch.setattr(climate_ingestion_api, "_provider_for", lambda _body: provider)
     monkeypatch.setattr(
         climate_ingestion_api,
@@ -342,3 +346,126 @@ async def test_cooldown_status_requires_climate_ingestion_access(
         )
 
     assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_queue_climate_ingestion_persists_a_tenant_scoped_pending_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def allow_ingestion(*_args: object) -> bool:
+        return True
+
+    provider = SimpleNamespace(
+        provider_id="nasa-power",
+        source_name="NASA POWER",
+        licence=None,
+    )
+    monkeypatch.setattr(climate_ingestion_api, "membership_has_any_role", allow_ingestion)
+    monkeypatch.setattr(
+        climate_ingestion_api,
+        "get_settings",
+        lambda: SimpleNamespace(climate_ingestion_queue_enabled=True),
+    )
+    monkeypatch.setattr(climate_ingestion_api, "_provider_for", lambda _body: provider)
+
+    class FakeSession:
+        def __init__(self) -> None:
+            self.added = None
+            self.commits = 0
+
+        def add(self, item: object) -> None:
+            self.added = item
+            item.id = "queued-job-1"
+            item.started_at = datetime.now(UTC)
+            item.records_received = 0
+            item.records_inserted = 0
+            item.records_skipped = 0
+            item.finished_at = None
+            item.error_summary = None
+
+        async def commit(self) -> None:
+            self.commits += 1
+
+        async def refresh(self, _item: object) -> None:
+            return None
+
+    session = FakeSession()
+    body = ClimateIngestionCreate(
+        provider="nasa-power",
+        **_period(),
+        point={"latitude": -1.2, "longitude": 36.8},
+    )
+    result = await climate_ingestion_api.queue_climate_ingestion(
+        organization_id="org-1",
+        body=body,
+        principal=SimpleNamespace(user_id="researcher-1"),
+        membership=SimpleNamespace(),
+        session=session,
+    )
+
+    assert session.commits == 1
+    assert result.id == "queued-job-1"
+    assert result.status == "queued"
+    assert result.attempt_count == 0
+    assert result.max_attempts == 3
+    assert result.requested_area == {"point": {"latitude": -1.2, "longitude": 36.8}}
+    assert session.added.request_payload["provider"] == "nasa-power"
+
+
+@pytest.mark.asyncio
+async def test_queue_climate_ingestion_requires_authorised_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def deny_ingestion(*_args: object) -> bool:
+        return False
+
+    class FakeSession:
+        def add(self, _item: object) -> None:
+            pytest.fail("unauthorised queue request must not create a job")
+
+    monkeypatch.setattr(climate_ingestion_api, "membership_has_any_role", deny_ingestion)
+    with pytest.raises(HTTPException) as exc:
+        await climate_ingestion_api.queue_climate_ingestion(
+            organization_id="org-1",
+            body=ClimateIngestionCreate(
+                provider="nasa-power",
+                **_period(),
+                point={"latitude": -1.2, "longitude": 36.8},
+            ),
+            principal=SimpleNamespace(user_id="unprivileged-1"),
+            membership=SimpleNamespace(),
+            session=FakeSession(),
+        )
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_queue_climate_ingestion_is_disabled_until_worker_is_provisioned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def allow_ingestion(*_args: object) -> bool:
+        return True
+
+    class FakeSession:
+        def add(self, _item: object) -> None:
+            pytest.fail("disabled queue mode must not create a pending job")
+
+    monkeypatch.setattr(climate_ingestion_api, "membership_has_any_role", allow_ingestion)
+    monkeypatch.setattr(
+        climate_ingestion_api,
+        "get_settings",
+        lambda: SimpleNamespace(climate_ingestion_queue_enabled=False),
+    )
+    with pytest.raises(HTTPException) as exc:
+        await climate_ingestion_api.queue_climate_ingestion(
+            organization_id="org-1",
+            body=ClimateIngestionCreate(
+                provider="nasa-power",
+                **_period(),
+                point={"latitude": -1.2, "longitude": 36.8},
+            ),
+            principal=SimpleNamespace(user_id="researcher-1"),
+            membership=SimpleNamespace(),
+            session=FakeSession(),
+        )
+    assert exc.value.status_code == 503
