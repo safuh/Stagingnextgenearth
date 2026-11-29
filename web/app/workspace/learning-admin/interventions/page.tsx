@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { apiGet, apiPatch, apiPost, clearSession, hasSession } from "@/lib/api";
+import { apiDownload, apiGet, apiPatch, apiPost, clearSession, hasSession } from "@/lib/api";
 
 interface Cohort {
   id: string;
@@ -204,6 +204,23 @@ export default function LearningInterventionsPage() {
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Unable to load programme risk summary."));
   }, [base, organizationId, selectedProgrammeId]);
 
+  async function downloadRiskReview() {
+    if (!selectedCohortId) return;
+    setBusy(true);
+    setError("");
+    try {
+      await apiDownload(
+        `${base}/cohorts/${selectedCohortId}/risk-review/export`,
+        `cohort-${shortId(selectedCohortId)}-risk-review.csv`,
+      );
+      setNotice("Cohort risk review exported.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to export cohort risk review.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function updateRiskPolicy(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedCohortId) return;
@@ -382,6 +399,7 @@ export default function LearningInterventionsPage() {
               <p className="workspace-muted">Policy: {review.thresholds.inactivity_threshold_days} days inactivity · {review.thresholds.absence_threshold} absences in {review.thresholds.absence_window_days} days · {review.thresholds.overdue_grace_days} days assessment grace.</p>
               <div className="staff-actions">
                 <button className="secondary-action" disabled={busy} onClick={() => void refreshCohort()}>Refresh evidence</button>
+                <button className="secondary-action" disabled={busy} onClick={() => void downloadRiskReview()}>Export CSV</button>
                 <details>
                   <summary>Adjust cohort thresholds</summary>
                   <form onSubmit={updateRiskPolicy}>

@@ -4390,6 +4390,93 @@ async def cohort_learning_risk_review(
     return await _cohort_risk_review(session, organization_id, cohort)
 
 
+@router.get("/cohorts/{cohort_id}/risk-review/export")
+async def export_cohort_learning_risk_review(
+    organization_id: str,
+    cohort_id: str,
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> Response:
+    """Export advisory cohort signals without learner IDs or intervention notes."""
+    if not await membership_has_any_role(session, membership, _MANAGE):
+        raise HTTPException(403, "Learner risk export permission required")
+    cohort = await session.scalar(
+        select(LearningCohort).where(
+            LearningCohort.id == cohort_id,
+            LearningCohort.organization_id == organization_id,
+        )
+    )
+    if cohort is None:
+        raise HTTPException(404, "Cohort not found")
+    report = await _cohort_risk_review(session, organization_id, cohort)
+
+    def safe_cell(value: object) -> str:
+        rendered = "" if value is None else str(value)
+        if rendered.startswith(("=", "+", "-", "@", "\t", "\r")):
+            return "'" + rendered
+        return rendered
+
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["section", "metric", "value"])
+    summary = report["summary"]
+    if isinstance(summary, dict):
+        for key, value in summary.items():
+            writer.writerow(["summary", safe_cell(key), safe_cell(value)])
+    thresholds = report["thresholds"]
+    if isinstance(thresholds, dict):
+        for key, value in thresholds.items():
+            writer.writerow(["threshold", safe_cell(key), safe_cell(value)])
+    writer.writerow([])
+    writer.writerow(
+        [
+            "learner_ref",
+            "risk_state",
+            "reason_codes",
+            "inactivity_state",
+            "days_since_activity",
+            "attendance_state",
+            "absence_count",
+            "attendance_records",
+            "assessment_state",
+            "overdue_count",
+        ]
+    )
+    learners = report["learners"]
+    if isinstance(learners, list):
+        for learner in learners:
+            if not isinstance(learner, dict):
+                continue
+            flags = learner.get("flags")
+            flags = flags if isinstance(flags, dict) else {}
+            inactivity = flags.get("inactivity")
+            attendance = flags.get("attendance")
+            assessments = flags.get("assessments")
+            inactivity = inactivity if isinstance(inactivity, dict) else {}
+            attendance = attendance if isinstance(attendance, dict) else {}
+            assessments = assessments if isinstance(assessments, dict) else {}
+            writer.writerow(
+                [
+                    safe_cell(learner.get("learner_ref")),
+                    safe_cell(learner.get("risk_state")),
+                    safe_cell(";".join(str(item) for item in learner.get("reason_codes", []))),
+                    safe_cell(inactivity.get("state")),
+                    safe_cell(inactivity.get("days_since_activity")),
+                    safe_cell(attendance.get("state")),
+                    safe_cell(attendance.get("absence_count")),
+                    safe_cell(attendance.get("attendance_records")),
+                    safe_cell(assessments.get("state")),
+                    safe_cell(assessments.get("overdue_count")),
+                ]
+            )
+    filename = f"cohort-{cohort_id}-risk-review.csv"
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.get("/programmes/{programme_id}/risk-review")
 async def programme_learning_risk_review(
     organization_id: str,

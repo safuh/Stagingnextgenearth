@@ -1677,6 +1677,23 @@ def test_cohort_risk_review_and_staff_intervention_lifecycle(tmp_path: Path) -> 
             headers=admin_headers,
         )
         assert at_risk_review.status_code == 200
+        risk_export = client.get(
+            f"{base}/cohorts/{cohort_id}/risk-review/export",
+            headers=admin_headers,
+        )
+        assert risk_export.status_code == 200
+        assert risk_export.headers["content-type"].startswith("text/csv")
+        assert "learner_ref,risk_state" in risk_export.text
+        assert "Learner-" in risk_export.text
+        assert learner_id not in risk_export.text
+        assert "Contact learner" not in risk_export.text
+        assert (
+            client.get(
+                f"{base}/cohorts/{cohort_id}/risk-review/export",
+                headers=learner_headers,
+            ).status_code
+            == 403
+        )
         reviewed = next(
             item
             for item in at_risk_review.json()["learners"]

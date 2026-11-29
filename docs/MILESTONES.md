@@ -774,6 +774,24 @@ Public route checks verify routing and service availability only; they do not re
 - [x] Add revision number to learner dashboard enrolment cards, learner application summaries and authorised staff enrolment records.
 - [x] Backend learning API tests: 2 passed; Ruff, MyPy and formatting checks passed.
 - [x] Frontend typecheck, targeted ESLint and frontend unit tests: 24 passed.
-- [ ] Complete GitHub CI and staging deployment.
+- [x] Complete GitHub CI run 46292241616 across Python 3.11/3.12/3.13, web, geospatial and operations jobs.
+- [x] Deploy API and web services; public learner, staff guide and learning-admin route smoke checks returned HTTP 200; protected learner progress returned HTTP 401 without a session.
+- [ ] Complete authenticated staff/learner browser acceptance and accessibility review.
 
-**Status: API, learner classroom/dashboard, staff enrolment visibility and guide correction implemented locally; focused backend/frontend tests and static checks passed. CI for commit `8e2447c` and staging deployment pending.**
+**Status: learner and staff revision transparency deployed on c851e65; CI is green and public route smoke checks pass. Authenticated role-specific acceptance remains pending.**
+
+
+## M184 — Cohort risk-review export
+
+- [x] Add a management-role-protected, tenant-scoped CSV export for cohort advisory risk reviews.
+- [x] Include cohort summary, configured thresholds, pseudonymous learner references and the three evidence-state dimensions (activity, attendance and assessments).
+- [x] Exclude direct learner identifiers, staff intervention notes and resolution details from the export.
+- [x] Escape spreadsheet formula-leading cell values to reduce CSV formula-injection risk.
+- [x] Add an authenticated web-client download helper that preserves the same-origin HttpOnly session and surfaces API errors.
+- [x] Add an Export CSV action to the learner-support workspace.
+- [x] Add regression coverage for CSV response, pseudonymous references, omitted private notes and learner-role denial.
+- [x] Backend learning API tests: 2 passed; Ruff, MyPy and diff checks passed.
+- [x] Frontend typecheck, targeted ESLint and 24 frontend tests passed.
+- [ ] Complete GitHub CI, staging deployment and authenticated browser acceptance.
+
+**Status: implementation and local validation complete; CI and staging deployment pending. Export is an advisory operational report, not a learner eligibility or grading decision.**

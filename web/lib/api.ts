@@ -109,6 +109,36 @@ export async function apiGet<T>(path: string): Promise<T> {
   return request<T>(path);
 }
 
+export async function apiDownload(path: string, fallbackFilename: string): Promise<void> {
+  const response = await fetch(`/api/backend${path}`, {
+    method: "GET",
+    headers: { Accept: "text/csv" },
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    let message = `Download failed (${response.status})`;
+    try {
+      const body = (await response.json()) as ApiError;
+      message = body.detail ?? body.message ?? message;
+    } catch {
+      // Keep the status-based message for non-JSON errors.
+    }
+    throw new ApiRequestError(message, response.status);
+  }
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? fallbackFilename;
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
   return request<T>(path, { method: "POST", body: JSON.stringify(body) });
 }
