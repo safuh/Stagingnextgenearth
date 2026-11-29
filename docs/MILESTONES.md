@@ -681,12 +681,15 @@ Synthetic `.test` learner identities have random undisclosed password hashes and
 
 ## M177 — Reliable staff learning operations forms
 
+**Status: implemented, CI-validated and deployed to staging on 29 November 2026.**
+
 - [x] Capture form elements synchronously before awaiting network requests in module, lesson, assessment, attendance, bulk-attendance, mentorship and evaluation handlers.
 - [x] Reset forms only after the mutation succeeds; preserve entered values on mutation failures and distinguish refresh errors from save failures to prevent duplicate submissions.
 - [x] Keep the existing API authorization and published-versus-draft content boundary unchanged.
 - [x] Frontend typecheck, ESLint (zero errors; five existing image-optimisation warnings) and unit tests (22 passed).
-- [ ] Complete optimized production build on the milestone head.
-- [ ] Complete GitHub CI and verify both Render deployments.
+- [x] GitHub Actions run `46252550814` passes all six jobs, including frontend production/container build and Python 3.11/3.12/3.13 quality suites.
+- [x] Both Render API and web services are live on commit `d2ef3f21ae0e42fcef7c843d23195e15dab711cc`.
+- [x] Public route smoke checks pass for `/workspace/learning-admin`, `/workspace/learning-admin/interventions`, `/learners`, `/learners/sign-in` and `/research/climate`; API health returns HTTP 200.
 - [ ] Authenticated staff browser acceptance for module/lesson authoring, assessment evaluation, attendance and mentorship operations.
 
-**Status: implementation complete locally; final verification and staging deployment are pending.**
+Public route checks verify routing and service availability only; they do not replace role-scoped authenticated acceptance.
