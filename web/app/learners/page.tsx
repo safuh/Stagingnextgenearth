@@ -19,6 +19,7 @@ type Application = {
   id: string;
   course_id: string;
   course_title: string;
+  revision_number: number | null;
   status: string;
   progress_percent: number;
 };
@@ -252,6 +253,7 @@ export default function LearnerPortalPage() {
                         {application ? (
                           <>
                             <p className="workspace-muted">Application: {application.status.replaceAll("_", " ")} · Progress {application.progress_percent}%</p>
+                            {application.revision_number !== null && <p className="workspace-muted">Enrolled curriculum revision {application.revision_number}</p>}
                             {["approved", "in_progress", "completed"].includes(application.status) && (
                               <Link className="primary-action" href={`/learners/courses/${course.id}`}>Open classroom</Link>
                             )}
@@ -268,7 +270,7 @@ export default function LearnerPortalPage() {
             <section className="staff-card">
               <h2>Your applications</h2>
               {applications.length === 0 ? <p className="workspace-muted">You have not applied to a course yet.</p> : applications.map((application) => (
-                <p key={application.id}>{application.course_title} — {application.status.replaceAll("_", " ")} ({application.progress_percent}% complete)</p>
+                <p key={application.id}>{application.course_title} — {application.status.replaceAll("_", " ")} ({application.progress_percent}% complete){application.revision_number !== null ? ` · Curriculum revision ${application.revision_number}` : ""}</p>
               ))}
             </section>
             <section className="learner-history-grid" aria-label="Your learning support and attendance">

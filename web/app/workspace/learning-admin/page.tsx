@@ -75,6 +75,7 @@ interface Enrollment {
   learner_ref: string;
   cohort_id?: string | null;
   cohort_title?: string | null;
+  revision_number: number | null;
   status: string;
   progress_percent: number;
   applied_at: string;
@@ -1062,7 +1063,7 @@ export default function LearningAdminPage() {
               .filter((item) => item.learner_ref.toLowerCase().includes(enrollmentSearch.trim().toLowerCase()))
               .map((item) => (
                 <article className="staff-record" key={item.id}>
-                  <strong>{item.learner_ref}</strong><small>{item.status} · {item.progress_percent}% progress · Applied {new Date(item.applied_at).toLocaleDateString()} · {item.cohort_title ?? "No cohort"}</small>
+                  <strong>{item.learner_ref}</strong><small>{item.status} · {item.progress_percent}% progress · {item.revision_number === null ? "Legacy version" : `Revision ${item.revision_number}`} · Applied {new Date(item.applied_at).toLocaleDateString()} · {item.cohort_title ?? "No cohort"}</small>
                   <label>Assign cohort
                     <select value={item.cohort_id ?? ""} onChange={(event) => void assignCohort(item.learner_id, event.target.value)} disabled={busy}>
                       <option value="">Unassigned</option>

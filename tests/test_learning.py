@@ -364,6 +364,7 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
         assert own_applications.status_code == 200
         assert own_applications.json()[0]["course_id"] == course_id
         assert own_applications.json()[0]["revision_id"] == revisions[0]["id"]
+        assert own_applications.json()[0]["revision_number"] == 1
         assert own_applications.json()[0]["status"] == "applied"
 
         # A new curriculum revision follows an explicit draft/review/publish lifecycle.
@@ -525,6 +526,7 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
         assert public_my_enrollments.status_code == 200
         assert public_my_enrollments.json()[0]["cohort_id"] == cohort_id
         assert public_my_enrollments.json()[0]["cohort_title"] == "Climate Action Intake 01"
+        assert public_my_enrollments.json()[0]["revision_number"] == 1
         public_membership = client.get(
             f"/api/organizations/{org_id}/memberships/me",
             headers=public_learner_headers,

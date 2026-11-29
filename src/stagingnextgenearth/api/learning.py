@@ -1850,9 +1850,13 @@ async def my_enrollments(
             LearningCourse.title,
             LearningCourse.slug,
             LearningCohort.title,
+            LearningCourseRevision.revision_number,
         )
         .join(LearningCourse, LearningCourse.id == LearningEnrollment.course_id)
         .outerjoin(LearningCohort, LearningCohort.id == LearningEnrollment.cohort_id)
+        .outerjoin(
+            LearningCourseRevision, LearningCourseRevision.id == LearningEnrollment.revision_id
+        )
         .where(
             LearningCourse.organization_id == organization_id,
             LearningEnrollment.learner_id == principal.user_id,
@@ -1865,6 +1869,7 @@ async def my_enrollments(
             "id": enrollment.id,
             "course_id": enrollment.course_id,
             "revision_id": enrollment.revision_id,
+            "revision_number": revision_number,
             "course_title": title,
             "course_slug": slug,
             "cohort_id": enrollment.cohort_id,
@@ -1873,7 +1878,7 @@ async def my_enrollments(
             "progress_percent": enrollment.progress_percent,
             "applied_at": enrollment.applied_at,
         }
-        for enrollment, title, slug, cohort_title in rows.all()
+        for enrollment, title, slug, cohort_title, revision_number in rows.all()
     ]
 
 
@@ -1889,8 +1894,11 @@ async def list_course_enrollments(
         raise HTTPException(403, "Enrollment reporting permission required")
     await _course(session, organization_id, course_id)
     rows = await session.execute(
-        select(LearningEnrollment, LearningCohort.title)
+        select(LearningEnrollment, LearningCohort.title, LearningCourseRevision.revision_number)
         .outerjoin(LearningCohort, LearningCohort.id == LearningEnrollment.cohort_id)
+        .outerjoin(
+            LearningCourseRevision, LearningCourseRevision.id == LearningEnrollment.revision_id
+        )
         .where(LearningEnrollment.course_id == course_id)
         .order_by(LearningEnrollment.applied_at.desc())
         .limit(500)
@@ -1904,12 +1912,13 @@ async def list_course_enrollments(
             ),
             "cohort_id": row.cohort_id,
             "cohort_title": cohort_title,
+            "revision_number": revision_number,
             "status": row.status,
             "progress_percent": row.progress_percent,
             "applied_at": row.applied_at,
             "reviewed_at": row.reviewed_at,
         }
-        for row, cohort_title in rows.all()
+        for row, cohort_title, revision_number in rows.all()
     ]
 
 
