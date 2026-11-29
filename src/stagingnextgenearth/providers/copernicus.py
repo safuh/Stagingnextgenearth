@@ -182,7 +182,9 @@ class CopernicusERA5Provider:
         end: datetime,
     ) -> list[ClimateMeasurement]:
         try:
-            import xarray as xr
+            import importlib
+
+            xr = importlib.import_module("xarray")
         except ImportError as exc:
             raise RuntimeError(
                 "ERA5 NetCDF decoding requires the project xarray and netCDF4 dependencies"
