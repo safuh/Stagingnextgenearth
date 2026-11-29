@@ -30,6 +30,11 @@ _DEFAULT_VARIABLES = {
     "2m_temperature": "air_temperature_2m",
     "total_precipitation": "precipitation_hourly",
 }
+# CDS request identifiers differ from the variable names stored in NetCDF.
+_NETCDF_VARIABLE_NAMES = {
+    "2m_temperature": "t2m",
+    "total_precipitation": "tp",
+}
 
 
 class CopernicusERA5Provider:
@@ -180,74 +185,91 @@ class CopernicusERA5Provider:
             import xarray as xr
         except ImportError as exc:
             raise RuntimeError(
-                "ERA5 NetCDF decoding requires xarray; install the optional "
-                "CDS and NetCDF libraries"
+                "ERA5 NetCDF decoding requires the project xarray and netCDF4 dependencies"
             ) from exc
-        import io
-
         measurements: list[ClimateMeasurement] = []
-        with xr.open_dataset(io.BytesIO(content)) as dataset:
-            latitude_name = "latitude" if "latitude" in dataset.coords else "lat"
-            longitude_name = "longitude" if "longitude" in dataset.coords else "lon"
-            time_name = "valid_time" if "valid_time" in dataset.coords else "time"
-            for source_variable, canonical_variable in self.variables.items():
-                if source_variable not in dataset.data_vars:
-                    raise ValueError(
-                        f"Copernicus NetCDF is missing variable {source_variable!r}"
+        # The netCDF4 xarray backend requires a filesystem path; a BytesIO
+        # object is not a supported input for this engine. Keep the temporary
+        # file private and short-lived, and never persist provider data here.
+        with tempfile.TemporaryDirectory(prefix="nextgen-era5-decode-") as directory:
+            source = Path(directory) / "era5.nc"
+            source.write_bytes(content)
+            with xr.open_dataset(source, engine="netcdf4") as dataset:
+                latitude_name = "latitude" if "latitude" in dataset.coords else "lat"
+                longitude_name = "longitude" if "longitude" in dataset.coords else "lon"
+                time_name = "valid_time" if "valid_time" in dataset.coords else "time"
+                for source_variable, canonical_variable in self.variables.items():
+                    netcdf_variable = _NETCDF_VARIABLE_NAMES.get(
+                        source_variable, source_variable
                     )
-                field = dataset[source_variable]
-                unit = str(field.attrs.get("units", "")).strip()
-                if not unit:
-                    raise ValueError(
-                        f"Copernicus NetCDF is missing units for {source_variable!r}"
-                    )
-                for timestamp in dataset[time_name].values:
-                    observed_at = datetime.fromtimestamp(
-                        timestamp.astype("datetime64[s]").astype(int), UTC
-                    )
-                    if observed_at < start or observed_at >= end:
-                        continue
-                    frame = field.sel({time_name: timestamp})
-                    if request.point is not None:
-                        frame = frame.sel(
-                            {
-                                latitude_name: request.point.latitude,
-                                longitude_name: request.point.longitude,
-                            },
-                            method="nearest",
-                        )
-                    if frame.size > self.max_grid_cells:
+                    if netcdf_variable not in dataset.data_vars:
                         raise ValueError(
-                            f"ERA5 area exceeds the {self.max_grid_cells}-cell limit"
+                            "Copernicus NetCDF is missing variable "
+                            f"{netcdf_variable!r} for requested field {source_variable!r}"
                         )
-                    table = frame.to_dataframe(name="value").reset_index()
-                    for record in table.to_dict(orient="records"):
-                        value = float(record["value"])
-                        if not isfinite(value):
+                    field = dataset[netcdf_variable]
+                    unit = str(field.attrs.get("units", "")).strip()
+                    if not unit:
+                        raise ValueError(
+                            f"Copernicus NetCDF is missing units for {source_variable!r}"
+                        )
+                    for timestamp in dataset[time_name].values:
+                        observed_at = datetime.fromtimestamp(
+                            timestamp.astype("datetime64[s]").astype(int), UTC
+                        )
+                        if observed_at < start or observed_at >= end:
                             continue
-                        latitude = float(record[latitude_name])
-                        longitude = float(record[longitude_name])
-                        record_id = (
-                            f"{source_variable}:{observed_at.isoformat()}:"
-                            f"{latitude:.5f}:{longitude:.5f}"
-                        )
-                        measurements.append(
-                            ClimateMeasurement(
-                                provider_record_id=record_id,
-                                observed_at=observed_at,
-                                variable=canonical_variable,
-                                value=value,
-                                unit=unit,
-                                latitude=latitude,
-                                longitude=longitude,
-                                metadata={
-                                    "provider_dataset": ERA5_SINGLE_LEVELS_DATASET,
-                                    "provider_variable": source_variable,
-                                    "citation": COPERNICUS_CITATION,
-                                    "licence": self.licence,
-                                    "temporal_resolution": "hourly",
-                                    "spatial_resolution": "ERA5 native grid",
+                        frame = field.sel({time_name: timestamp})
+                        if request.point is not None:
+                            frame = frame.sel(
+                                {
+                                    latitude_name: request.point.latitude,
+                                    longitude_name: request.point.longitude,
                                 },
+                                method="nearest",
                             )
-                        )
+                        if frame.size > self.max_grid_cells:
+                            raise ValueError(
+                                f"ERA5 area exceeds the {self.max_grid_cells}-cell limit"
+                            )
+                        if frame.ndim == 0:
+                            records = [
+                                {
+                                    "value": frame.item(),
+                                    latitude_name: frame[latitude_name].item(),
+                                    longitude_name: frame[longitude_name].item(),
+                                }
+                            ]
+                        else:
+                            table = frame.to_dataframe(name="value").reset_index()
+                            records = table.to_dict(orient="records")
+                        for record in records:
+                            value = float(record["value"])
+                            if not isfinite(value):
+                                continue
+                            latitude = float(record[latitude_name])
+                            longitude = float(record[longitude_name])
+                            record_id = (
+                                f"{source_variable}:{observed_at.isoformat()}:"
+                                f"{latitude:.5f}:{longitude:.5f}"
+                            )
+                            measurements.append(
+                                ClimateMeasurement(
+                                    provider_record_id=record_id,
+                                    observed_at=observed_at,
+                                    variable=canonical_variable,
+                                    value=value,
+                                    unit=unit,
+                                    latitude=latitude,
+                                    longitude=longitude,
+                                    metadata={
+                                        "provider_dataset": ERA5_SINGLE_LEVELS_DATASET,
+                                        "provider_variable": source_variable,
+                                        "citation": COPERNICUS_CITATION,
+                                        "licence": self.licence,
+                                        "temporal_resolution": "hourly",
+                                        "spatial_resolution": "ERA5 native grid",
+                                    },
+                                )
+                            )
         return measurements

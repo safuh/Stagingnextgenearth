@@ -180,7 +180,7 @@ The platform must not rely only on user-submitted observations. Build a provider
 |---|---|---|---|
 | NASA POWER | Daily meteorological and solar point series | Adapter implemented for selected parameters | Validate operational quotas, coverage and provenance in staging |
 | CHIRPS v3 | Satellite/gauge precipitation grids and area extraction | Adapter implemented | Validate variant, spatial extraction, licence and time semantics |
-| Copernicus ERA5 | Reanalysis fields and derived climate indicators | Adapter code exists; optional libraries/CDS credentials and dataset acceptance required | Complete deployment profile, credential handling, queue and acceptance tests |
+| Copernicus ERA5 | Reanalysis fields and derived climate indicators | Runtime dependencies and CDS credentials deployed; ERA5 licence accepted; bounded live NetCDF retrieval and adapter decoding verified on staging operator environment | Complete authenticated staging ingestion, independent quality review and governed public release |
 | World Bank Climate Change Knowledge Portal | Country/subnational historical context and CMIP6 projections | Not integrated | Add curated indicator/period/scenario adapter with explicit model and ensemble metadata |
 | ICPAC | East Africa regional climate outlooks, drought and early-warning products | Not integrated | Establish data access, licensing and update contract with provider |
 | NASA GPM IMERG | Satellite precipitation and event-scale rainfall context | Not integrated | Evaluate use for rainfall event validation and temporal complement to CHIRPS |
@@ -313,6 +313,18 @@ six jobs on Python 3.11, 3.12 and 3.13, geospatial, operations scripts and web.
 PR #178 merged to main as `b1282dc`; both Render services now run staging
 commit `2c516d3`, and migration 0074 is applied. Queue mode remains disabled
 until a dedicated Background Worker is separately provisioned and accepted.
+
+Copernicus ERA5 now has its CDS URL/token configured on the staging API service,
+with `cdsapi`, `xarray` and `netCDF4` in the deployed runtime. After the account
+accepted the ERA5 single-levels licence, a bounded one-hour, one-cell retrieval
+returned a valid NetCDF file. The application decoder was exercised against
+that exact file and produced a normalized `air_temperature_2m` measurement
+with its source Kelvin unit and nearest-grid coordinates. The decoder also now
+maps CDS request identifiers (`2m_temperature`, `total_precipitation`) to the
+NetCDF short names (`t2m`, `tp`) and opens NetCDF through the explicit
+`netcdf4` backend. This proves provider retrieval and normalization in the
+operator environment; it does not yet prove authenticated API persistence,
+independent quality review or public release on staging.
 
 The next research-intelligence increments will extend scholarly discovery
 beyond OpenAlex (Crossref reconciliation and curated source discovery), make

@@ -6,14 +6,10 @@ NASA POWER daily point observations and CHIRPS v3 daily precipitation rasters.
 
 ## Enablement
 
-Install the optional provider libraries into the application environment:
-
-```bash
-uv pip install "cdsapi>=0.7.7" "xarray>=2024.1.0" "netCDF4>=1.6"
-```
-
-These packages are intentionally not part of the default locked runtime; deployments
-that do not enable ERA5 do not need them.
+The current staging API image includes the production runtime dependencies
+`cdsapi`, `xarray` and `netCDF4`. For a separate local environment, install the
+project's locked dependencies with `uv sync`; do not install unpinned provider
+packages independently of the project lockfile.
 
 Create a CDS account, accept the ERA5 dataset terms in the CDS web interface,
 and configure the official CDS API client credentials using the instructions
@@ -35,10 +31,12 @@ reviewed.
 | `2m_temperature` | `air_temperature_2m` |
 | `total_precipitation` | `precipitation_hourly` |
 
-ERA5 is hourly and grid-based. Hourly total precipitation is converted from metres to millimetres per hourly accumulation and stored as `precipitation_hourly`; it is not relabelled as a daily total. A point request selects the nearest grid cell
+ERA5 is hourly and grid-based. A point request selects the nearest grid cell
 inside a small request envelope; an area request returns grid-cell
-measurements. The source units are preserved unchanged. In particular,
-ERA5 total precipitation is not silently converted from metres to millimetres.
+measurements. The adapter preserves the units reported by the source variable.
+For ERA5 total precipitation this is metres of water equivalent per hourly
+accumulation; it is not silently converted to millimetres or relabelled as a
+daily total. Downstream analyses must explicitly convert units when required.
 
 ## Scientific and operational safeguards
 
@@ -53,6 +51,11 @@ ERA5 total precipitation is not silently converted from metres to millimetres.
 - CDS jobs may queue or fail. Operators should schedule ingestion with bounded
   windows, retry at the orchestration layer, and retain the returned request
   provenance.
+- CDS request identifiers are not the NetCDF variable names: the adapter maps
+  `2m_temperature` to `t2m` and `total_precipitation` to `tp`.
+- NetCDF decoding uses the explicit `netcdf4` xarray backend and a short-lived
+  private temporary file. Point extraction must handle scalar arrays as well
+  as area grids.
 - The current adapter supports ERA5 single-level variables only. It does not
   provide CMIP6 projections, ensemble uncertainty, bias correction or
   downscaling.
@@ -61,3 +64,18 @@ Official references:
 - <https://cds.climate.copernicus.eu/en/how-to-api>
 - <https://cds.climate.copernicus.eu/api/retrieve/v1/docs>
 - <https://doi.org/10.24381/cds.adbb2d47>
+
+## Staging acceptance record — 29 November 2026
+
+After the CDS account accepted the ERA5 single-levels dataset terms, a bounded
+request for `2m_temperature` at 2024-01-01 00:00 UTC over a one-cell area near
+Nairobi returned a 25,615-byte NetCDF file. The file contained one `valid_time`,
+one latitude, one longitude and the CDS NetCDF variable `t2m`. The application
+decoder successfully normalized the file into one `air_temperature_2m`
+measurement with unit `K` and the nearest grid-cell coordinates. The focused
+Copernicus adapter suite passed (8 tests).
+
+This is a provider retrieval/decoder smoke acceptance only. It is not an
+authenticated organization API ingestion, independent quality review,
+scientific validation, or public climate release. The durable worker remains
+disabled until separately provisioned and accepted.

@@ -659,3 +659,8 @@ Synthetic `.test` learner identities have random undisclosed password hashes and
 - [x] GitHub Actions CI run `46193346988` passed all six jobs: Python 3.11/3.12/3.13, geospatial, operations scripts/API container and web/container.
 - [ ] Confirm Render workspace and approve a billable Background Worker before enabling queue mode.
 - [ ] Run authenticated staging acceptance with a real provider job, retry/recovery path, independent review and public release workflow.
+- [x] Configure staging Copernicus CDS URL/token, install runtime dependencies and accept the ERA5 single-levels dataset terms.
+- [x] Retrieve a bounded one-hour/one-cell ERA5 NetCDF sample and decode its `t2m` field into a normalized platform measurement.
+- [x] Fix CDS NetCDF short-name mapping (`t2m`/`tp`), explicit netCDF4 backend opening and scalar point extraction; add adapter regression coverage.
+- [x] Full backend suite after the adapter changes: 338 passed, 4 skipped; Ruff and MyPy passed.
+- [ ] Exercise authenticated organization API ingestion, independent quality review and the governed public-release workflow using the live provider.

@@ -129,3 +129,52 @@ def test_era5_uses_configured_cds_credentials(monkeypatch) -> None:
         "url": "https://cds.climate.copernicus.eu/api",
         "key": "dummy-key",
     }
+
+
+def test_era5_decodes_netcdf4_file_into_measurement(tmp_path) -> None:
+    netcdf4 = pytest.importorskip("netCDF4")
+    source = tmp_path / "era5.nc"
+    with netcdf4.Dataset(source, "w") as dataset:
+        dataset.createDimension("valid_time", 1)
+        dataset.createDimension("latitude", 1)
+        dataset.createDimension("longitude", 1)
+        times = dataset.createVariable("valid_time", "i8", ("valid_time",))
+        times.units = "hours since 2024-01-01 00:00:00"
+        times[:] = [0]
+        latitudes = dataset.createVariable("latitude", "f4", ("latitude",))
+        latitudes[:] = [-1.25]
+        longitudes = dataset.createVariable("longitude", "f4", ("longitude",))
+        longitudes[:] = [36.75]
+        temperature = dataset.createVariable(
+            "t2m", "f4", ("valid_time", "latitude", "longitude")
+        )
+        temperature.units = "K"
+        temperature[:] = [[[299.15]]]
+        precipitation = dataset.createVariable(
+            "tp", "f4", ("valid_time", "latitude", "longitude")
+        )
+        precipitation.units = "m"
+        precipitation[:] = [[[0.001]]]
+
+    request = ClimateProviderRequest(
+        start=datetime(2024, 1, 1, tzinfo=UTC),
+        end=datetime(2024, 1, 1, 1, tzinfo=UTC),
+        point=ClimatePoint(latitude=-1.3, longitude=36.8),
+    )
+    provider = CopernicusERA5Provider()
+    measurements = provider._decode(
+        source.read_bytes(), request, request.start, request.end
+    )
+
+    assert len(measurements) == 2
+    by_variable = {item.variable: item for item in measurements}
+    assert by_variable["air_temperature_2m"].value == pytest.approx(299.15)
+    assert by_variable["air_temperature_2m"].unit == "K"
+    assert by_variable["precipitation_hourly"].value == pytest.approx(0.001)
+    assert by_variable["precipitation_hourly"].unit == "m"
+    assert by_variable["air_temperature_2m"].latitude == pytest.approx(-1.25)
+    assert by_variable["air_temperature_2m"].longitude == pytest.approx(36.75)
+    assert (
+        by_variable["air_temperature_2m"].metadata["provider_dataset"]
+        == "reanalysis-era5-single-levels"
+    )
