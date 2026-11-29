@@ -712,7 +712,8 @@ Public route checks verify routing and service availability only; they do not re
 - [x] Distinguish application-write failures from dashboard-read failures and instruct the learner to reload for the latest status.
 - [x] Keep application authorization, approval and enrolment policy unchanged.
 - [x] Frontend TypeScript typecheck passed; ESLint passed with five pre-existing image-optimisation warnings; frontend tests 22/22 passed; `git diff --check` passed.
-- [ ] Add regression coverage for post-application refresh failure and complete authenticated learner journey acceptance.
+- [ ] Add frontend regression coverage for post-application refresh failure.
+- [x] Backend integration suite exercises public application, staff approval, cohort assignment, learner classroom progress, assessment and certificate issuance/verification/revocation.
 - [x] GitHub Actions run `46262255811` passed all six jobs (Python 3.11/3.12/3.13, geospatial, operations scripts and web).
 - [x] Both Render API and web services are live on commit `c13fae68325e2ac511591adbac738e9243ca4801`.
 - [ ] Authenticated learner browser acceptance for application, approval, classroom access, progress and certificate.
@@ -721,10 +722,22 @@ Public route checks verify routing and service availability only; they do not re
 
 - [x] Block module creation after course publication.
 - [x] Block lesson creation after course publication, including through a module belonging to a published course.
-- [x] Preserve draft authoring and existing draft-only course/module/lesson editing behaviour.
-- [x] Add regression assertions proving both published-course creation paths return HTTP 409.
+- [x] Block course, module and lesson metadata edits after publication; preserve draft authoring.
+- [x] Add regression assertions proving published-course structural mutations return HTTP 409.
 - [x] Focused learning API tests: 2 passed; Ruff and `git diff --check` passed.
-- [ ] Full CI and staging deployment.
-- [ ] Define an explicit reviewed revision/version workflow before allowing changes to published curriculum.
+- [x] GitHub Actions run `46262635190` passed all six jobs.
+- [x] Both Render API and web services are live on commit `a46f2ee4843cf259d33ccc9d355da693bf134a69`.
+- [ ] Authenticated staff browser acceptance of draft authoring, publish, and rejected post-publication structural edits.
+- [ ] Introduce reviewed curriculum revisions before enabling controlled updates to published material. Assessment and resource creation currently remain separate append workflows and are not covered by this structural freeze.
 
-**Status: implementation and focused tests complete; CI, deployment and authenticated staff acceptance pending.**
+**Status: implementation, focused tests, CI and staging deployment complete; authenticated staff acceptance and versioned revision workflow remain.**
+
+## M181 — Versioned curriculum revision workflow
+
+- [ ] Define immutable published revision snapshots covering course metadata, ordered modules and lessons, assessments and linked learning resources.
+- [ ] Add draft revision creation from the current published revision, with explicit review and publication actions.
+- [ ] Keep learners enrolled against a stable revision; do not silently replace their active course content.
+- [ ] Preserve historical revision metadata and publication audit events; define how new enrolments select the current revision.
+- [ ] Add tenant isolation, authorization, migration, API and learner/staff regression coverage before enabling the workflow in staging.
+
+**Status: scoped; implementation not started.**
