@@ -1,8 +1,8 @@
 # NextGen For Earth — Product Status, Priorities and Acceptance Roadmap
 
-**Working baseline:** `feat/funder-partner-lifecycle-m174`
-**Roadmap branch:** `feat/funder-partner-lifecycle-m174`
-**Review date:** 28 November 2026
+**Working baseline:** `feat/admin-workspace-ui-polish-m116`
+**Roadmap branch:** `feat/admin-workspace-ui-polish-m116`
+**Review date:** 29 November 2026
 
 This document is the product-facing source of truth for what the repository currently implements, what is only seeded or demonstrated, and what remains to be accepted. A checked item means the implementation and its acceptance evidence have been verified; code presence or a successful build alone is not sufficient.
 
@@ -23,7 +23,7 @@ The feature branch already contains substantial backend and portal foundations:
 - Climate provider contracts and ingestion adapters for NASA POWER and CHIRPS v3; a Copernicus ERA5 adapter exists behind optional runtime dependencies and CDS configuration.
 - Climate quality review, spatial/time filtering, descriptive statistics, screening/coverage reports and anomaly workflows.
 - ODK Central connection configuration, form discovery/mapping, paginated OData sync, idempotency and sync history; live Central acceptance still requires a separately configured test Central account and worker.
-- Learning course/module/lesson authoring, enrolment, assessments, progress, mentorship, attendance and certificate workflows.
+- Learning course/module/lesson authoring, enrolment, assessments, progress, mentorship, attendance and certificate workflows; learner self-service now includes personal attendance and mentorship history, with active-course resume support.
 - Public CMS, partner registry, people directory and role-specific portal foundations.
 - FastAPI, PostgreSQL/PostGIS, Next.js, Docker and Render deployment architecture.
 
@@ -126,6 +126,13 @@ The detailed curriculum blueprint is in [NEXTGEN_CURRICULUM_BLUEPRINT.md](learni
 - Attendance, mentorship, progress and assessment outcomes are attributable to a course cohort.
 - Certificates are issued only after explicit completion criteria and are verifiable/revocable.
 - Minors' safeguarding, consent and retention requirements are reviewed before live enrolment.
+
+### Latest learner portal increment — M176 (29 November 2026)
+
+- Authenticated learners can view their own mentorship relationship/status and recent attendance history, with course/session context and explicit empty states.
+- Personal-history reads derive the learner from the authenticated session; the learner interface does not display staff-only mentorship notes.
+- Learners can reopen courses with `in_progress` enrolments.
+- Both Render services are live on `ad05e5c295badd0153f5b8093eba3c4ffe57f3de`; GitHub CI run `46251102709` passed all six jobs, including the optimized production build. Local frontend typecheck, lint (zero errors; five existing image-optimisation warnings) and 22 unit tests passed for the prior M176 commit. Authenticated role-specific browser acceptance remains open.
 
 ## Priority 3 — Founder and administration workspace
 

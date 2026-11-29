@@ -318,16 +318,25 @@ export default function LearningAdminPage() {
     }
   }
 
-  async function action(label: string, work: () => Promise<unknown>) {
+  async function action(label: string, work: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
     setError("");
     setNotice("");
     try {
       await work();
       setNotice(label);
-      await refreshReports();
+      try {
+        await refreshReports();
+      } catch (cause) {
+        setError(
+          "The change was saved, but the latest report could not be refreshed: " +
+          (cause instanceof Error ? cause.message : "refresh failed"),
+        );
+      }
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The requested operation could not be completed.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -483,8 +492,9 @@ export default function LearningAdminPage() {
 
   async function createModule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    await action("Module added to the selected course.", async () => {
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const saved = await action("Module added to the selected course.", async () => {
       const created = await apiPost<ModuleChoice & { course_id: string }>(
         base + `/courses/${courseId}/modules`,
         {
@@ -496,13 +506,14 @@ export default function LearningAdminPage() {
       setModules((current) => [...current, created].sort((a, b) => a.position - b.position));
       await refreshCurriculum();
     });
-    event.currentTarget.reset();
+    if (saved) form.reset();
   }
 
   async function createLesson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    await action("Lesson added.", async () => {
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const saved = await action("Lesson added.", async () => {
       await apiPost(base + `/modules/${String(data.get("module_id"))}/lessons`, {
         title: data.get("title"),
         content_type: data.get("content_type"),
@@ -513,7 +524,7 @@ export default function LearningAdminPage() {
       });
       await refreshCurriculum();
     });
-    event.currentTarget.reset();
+    if (saved) form.reset();
   }
 
   async function toggleLearnerProgress(learnerId: string) {
@@ -583,42 +594,45 @@ export default function LearningAdminPage() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    await action("Assessment evaluation saved.", () => apiPost(
+    const saved = await action("Assessment evaluation saved.", () => apiPost(
       base + `/submissions/${attemptId}/evaluate`,
       { score: Number(data.get("score")), feedback: data.get("feedback") || null },
     ));
-    form.reset();
+    if (saved) form.reset();
   }
 
   async function createAssessment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    await action("Assessment created.", () => apiPost(base + `/courses/${courseId}/assessments`, {
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const saved = await action("Assessment created.", () => apiPost(base + `/courses/${courseId}/assessments`, {
       title: data.get("title"),
       assessment_type: data.get("assessment_type"),
       instructions: data.get("instructions"),
       pass_mark: Number(data.get("pass_mark")),
       configuration: {},
     }));
-    event.currentTarget.reset();
+    if (saved) form.reset();
   }
 
   async function recordAttendance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    await action("Attendance recorded.", () => apiPost(base + `/courses/${courseId}/attendance`, {
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const saved = await action("Attendance recorded.", () => apiPost(base + `/courses/${courseId}/attendance`, {
       session_key: data.get("session_key"),
       session_title: data.get("session_title"),
       session_date: data.get("session_date"),
       learner_id: data.get("learner_id"),
       attendance_status: data.get("attendance_status"),
     }));
-    event.currentTarget.reset();
+    if (saved) form.reset();
   }
 
   async function recordBulkAttendance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     const learnerRefs = String(data.get("learner_ids") ?? "")
       .split(/[\\n,]+/)
       .map((value) => value.trim())
@@ -641,7 +655,7 @@ export default function LearningAdminPage() {
     const resolvedLearnerIds = learnerIds.filter(
       (learnerId): learnerId is string => Boolean(learnerId),
     );
-    await action("Bulk attendance recorded for " + resolvedLearnerIds.length + " learners.", () =>
+    const saved = await action("Bulk attendance recorded for " + resolvedLearnerIds.length + " learners.", () =>
       apiPost(base + "/courses/" + courseId + "/attendance/bulk", {
         session_key: data.get("session_key"),
         session_title: data.get("session_title"),
@@ -652,7 +666,7 @@ export default function LearningAdminPage() {
         })),
       }),
     );
-    event.currentTarget.reset();
+    if (saved) form.reset();
   }
   async function closeMentorship(id: string, status: "completed" | "ended") {
     await action("Mentorship marked " + status + ".", () => apiPatch(
@@ -662,13 +676,14 @@ export default function LearningAdminPage() {
   }
   async function assignMentor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    await action("Mentorship assignment created.", () => apiPost(base + `/courses/${courseId}/mentorships`, {
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const saved = await action("Mentorship assignment created.", () => apiPost(base + `/courses/${courseId}/mentorships`, {
       mentor_id: data.get("mentor_id"),
       mentee_id: data.get("mentee_id"),
       notes: data.get("notes") || null,
     }));
-    event.currentTarget.reset();
+    if (saved) form.reset();
   }
 
   if (loading) return <main className="workspace-shell"><p>Loading learning operations…</p></main>;

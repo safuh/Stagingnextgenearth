@@ -675,5 +675,18 @@ Synthetic `.test` learner identities have random undisclosed password hashes and
 - [x] Keep public course discovery and unauthenticated learner views unchanged.
 - [x] Add responsive two-column history layout with a single-column mobile presentation.
 - [x] `git diff --check`, frontend typecheck, ESLint (0 errors; existing image-optimisation warnings), and frontend unit tests pass (22 tests).
-- [ ] Complete optimized production build, GitHub CI and staging deployment verification.
+- [x] Complete optimized production build, GitHub CI (run `46251102709`, all six jobs passed) and staging deployment verification; API and web services are live on `ad05e5c295badd0153f5b8093eba3c4ffe57f3de`.
 - [ ] Complete authenticated browser acceptance for learner-only account, owner dual-role account and staff-only account.
+
+
+## M177 — Reliable staff learning operations forms
+
+- [x] Capture form elements synchronously before awaiting network requests in module, lesson, assessment, attendance, bulk-attendance, mentorship and evaluation handlers.
+- [x] Reset forms only after the mutation succeeds; preserve entered values on mutation failures and distinguish refresh errors from save failures to prevent duplicate submissions.
+- [x] Keep the existing API authorization and published-versus-draft content boundary unchanged.
+- [x] Frontend typecheck, ESLint (zero errors; five existing image-optimisation warnings) and unit tests (22 passed).
+- [ ] Complete optimized production build on the milestone head.
+- [ ] Complete GitHub CI and verify both Render deployments.
+- [ ] Authenticated staff browser acceptance for module/lesson authoring, assessment evaluation, attendance and mentorship operations.
+
+**Status: implementation complete locally; final verification and staging deployment are pending.**
