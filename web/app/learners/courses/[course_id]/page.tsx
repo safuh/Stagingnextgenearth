@@ -131,9 +131,13 @@ export default function LearnerClassroomPage() {
         progress_percent: number;
         verification_code: string | null;
       }>(`/organizations/${organizationId}/learning/lessons/${lesson.id}/complete`, {});
-      await refreshProgress();
       if (result.verification_code) setCertificateCode(result.verification_code);
-      setNotice(`“${lesson.title}” marked complete. Your progress has been updated.`);
+      setNotice(`“${lesson.title}” was saved as complete.`);
+      try {
+        await refreshProgress();
+      } catch {
+        setError("Lesson completion was saved, but the progress summary could not refresh. Reload the classroom to see the latest status.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to record lesson completion.");
     } finally {
@@ -183,8 +187,12 @@ export default function LearnerClassroomPage() {
         { answers },
       );
       setQuizResults((current) => ({ ...current, [assessment.id]: result }));
-      setNotice(`Quiz submitted: ${result.score}% — ${result.passed ? "pass" : "not yet passed"}.`);
-      await refreshProgress();
+      setNotice(`Quiz submitted successfully: ${result.score}% — ${result.passed ? "pass" : "not yet passed"}.`);
+      try {
+        await refreshProgress();
+      } catch {
+        setError("Your quiz attempt was saved, but the progress summary could not refresh. Reload the classroom to see the latest status.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to submit this quiz.");
     } finally {
@@ -210,9 +218,13 @@ export default function LearnerClassroomPage() {
         `/organizations/${organizationId}/learning/assessments/${assessment.id}/submissions`,
         { submission: { response } },
       );
-      setNotice(`Your response to “${assessment.title}” has been submitted for review.`);
+      setNotice(`Your response to “${assessment.title}” was submitted successfully for review.`);
       form.reset();
-      await refreshProgress();
+      try {
+        await refreshProgress();
+      } catch {
+        setError("Your assessment submission was saved, but the progress summary could not refresh. Reload the classroom to see the latest status.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to submit this assessment.");
     } finally {

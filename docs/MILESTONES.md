@@ -693,3 +693,14 @@ Synthetic `.test` learner identities have random undisclosed password hashes and
 - [ ] Authenticated staff browser acceptance for module/lesson authoring, assessment evaluation, attendance and mentorship operations.
 
 Public route checks verify routing and service availability only; they do not replace role-scoped authenticated acceptance.
+
+## M178 — Learner classroom mutation and refresh reliability
+
+- [x] Separate successful lesson completion, quiz attempts and written assessment submissions from subsequent progress-refresh failures.
+- [x] Preserve success feedback and quiz results when the progress read fails; show an explicit refresh warning instead of reporting a successful write as a failed submission.
+- [x] Clear written-assessment input only after the submission endpoint confirms success.
+- [x] Frontend TypeScript typecheck passed; ESLint passed with five pre-existing image-optimisation warnings; frontend tests 22/22 passed.
+- [ ] GitHub CI and production build for this change.
+- [ ] Staging deployment and authenticated learner acceptance.
+
+**Status: implementation and local frontend checks complete; CI, deployment and authenticated acceptance pending.**
