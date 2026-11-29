@@ -29,6 +29,7 @@ interface Curriculum {
 }
 interface Progress {
   enrollment_status: string;
+  revision_number: number | null;
   progress_percent: number;
   certificate_id: string | null;
   certificate_number: string | null;
@@ -272,6 +273,9 @@ export default function LearnerClassroomPage() {
             <section className="staff-card">
               <h2>Your course progress</h2>
               <p className="workspace-muted">{progress.enrollment_status.replaceAll("_", " ")} · {progress.progress_percent}% complete</p>
+              {progress.revision_number !== null && (
+                <p className="workspace-muted">Curriculum revision {progress.revision_number} · Your enrolled course version remains stable when a newer revision is published.</p>
+              )}
               <progress value={progress.progress_percent} max={100} aria-label="Course completion" />
               {progress.certificate_id && progress.certificate_status === "valid" && (
                 <p role="status">

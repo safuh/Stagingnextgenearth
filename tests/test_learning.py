@@ -513,6 +513,11 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
             json={"cohort_id": cohort_id},
         )
         assert public_cohort_assignment.status_code == 200
+        public_learner_progress = client.get(
+            f"{base}/courses/{course_id}/my-progress", headers=public_learner_headers
+        )
+        assert public_learner_progress.status_code == 200
+        assert public_learner_progress.json()["revision_number"] == 1
         public_my_enrollments = client.get(
             f"{base}/my-enrollments",
             headers=public_learner_headers,
@@ -846,6 +851,7 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
             headers=learner_headers,
         )
         assert learner_progress.status_code == 200
+        assert learner_progress.json()["revision_number"] == 2
         assert learner_progress.json()["progress_percent"] == 100
         assert learner_progress.json()["certificate_id"] == certificate_id
         assert learner_progress.json()["certificate_status"] == "valid"

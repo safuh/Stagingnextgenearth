@@ -764,3 +764,16 @@ Public route checks verify routing and service availability only; they do not re
 - [ ] Complete authenticated browser acceptance, accessibility review and live navigation/link validation.
 
 **Status: documentation and in-product entry points pushed in `b255dac`; CI and both Render deployments succeeded. Public route smoke checks passed; authenticated browser acceptance and accessibility review remain pending.**
+
+
+## M183 — Learner-facing curriculum version transparency
+
+- [x] Expose the enrolled revision number in the authenticated learner progress response, resolved from the learner's own pinned enrolment revision.
+- [x] Display the pinned curriculum revision in the classroom and explain that newer publications do not silently change the learner's course version.
+- [x] Add regression coverage proving an existing learner remains on revision 1 after revision 2 is published.
+- [ ] Add revision number to learner dashboard enrolment cards and staff enrolment/cohort exports where useful.
+- [x] Backend learning API tests: 2 passed; Ruff, MyPy and formatting checks passed.
+- [x] Frontend typecheck, targeted ESLint and frontend unit tests: 24 passed.
+- [ ] Complete GitHub CI and staging deployment.
+
+**Status: API and classroom UI implemented locally; focused backend/frontend tests and static checks passed. CI and staging deployment pending.**

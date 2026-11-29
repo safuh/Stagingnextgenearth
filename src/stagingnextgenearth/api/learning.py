@@ -3215,6 +3215,12 @@ async def my_course_progress(
     certificate = await session.scalar(
         select(LearningCertificate).where(LearningCertificate.enrollment_id == enrollment.id)
     )
+    revision_number = await session.scalar(
+        select(LearningCourseRevision.revision_number).where(
+            LearningCourseRevision.id == enrollment.revision_id,
+            LearningCourseRevision.course_id == course_id,
+        )
+    )
     attempts = await session.execute(
         select(
             LearningAssessmentAttempt.assessment_id,
@@ -3233,6 +3239,7 @@ async def my_course_progress(
     return {
         "course_id": course_id,
         "enrollment_status": enrollment.status,
+        "revision_number": revision_number,
         "progress_percent": enrollment.progress_percent,
         "certificate_id": certificate.id if certificate is not None else None,
         "certificate_number": certificate.certificate_number if certificate is not None else None,

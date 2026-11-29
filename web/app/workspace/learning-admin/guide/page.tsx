@@ -68,7 +68,8 @@ export default function LearningGuidePage() {
             <li>Complete safeguarding, consent, accessibility and facilitator-readiness checks.</li>
             <li>Keep demo learners and draft intakes clearly labelled as synthetic staging fixtures.</li>
             <li>Do not describe platform completion certificates as professional accreditation.</li>
-            <li>Published curriculum revision editing and learner-pinned historical reads are still being implemented; do not promise version rollback or revision switching yet.</li>
+            <li>For a published course, create a curriculum revision, edit its draft snapshot, submit it for review, record an approval or request changes, then publish only the approved revision. Existing enrolments remain on their pinned version; new applications use the latest published revision.</li>
+            <li>Authenticated end-to-end staff/learner acceptance and accessibility review remain outstanding. Treat the staging workflow as implemented but not yet fully accepted for a live intake.</li>
           </ul>
         </section>
         <p className="workspace-muted">For the full cross-platform tutorial, use the repository guide: <code>docs/PLATFORM_TUTORIAL_GUIDE.md</code>. For a live showcase, follow <code>docs/pitch/PRESENTATION_WORKFLOW.md</code>.</p>
