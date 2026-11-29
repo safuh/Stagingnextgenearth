@@ -266,10 +266,14 @@ def _decode_geotiff(
 ) -> list[RasterCell]:
     """Decode a GeoTIFF with rasterio and return selected cell-centre values."""
     try:
-        import numpy as np
-        import rasterio
-        from rasterio.io import MemoryFile
-        from rasterio.windows import Window, from_bounds
+        import importlib
+
+        np = importlib.import_module("numpy")
+        rasterio = importlib.import_module("rasterio")
+        MemoryFile = importlib.import_module("rasterio.io").MemoryFile
+        windows = importlib.import_module("rasterio.windows")
+        Window = windows.Window
+        from_bounds = windows.from_bounds
     except ImportError as exc:
         raise RuntimeError(
             "CHIRPS GeoTIFF decoding requires rasterio and numpy; install "
