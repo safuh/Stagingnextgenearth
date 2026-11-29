@@ -89,6 +89,8 @@ Never place passwords in manifests or commit real organisation data. Review impo
 - [PostgreSQL/PostGIS deployment](docs/operations/postgis.md)
 - [Web BFF/session deployment](docs/operations/web-deployment.md)
 - [Founder demo and staging acceptance](docs/operations/founder-demo-acceptance.md)
+- [Complete platform tutorial guide](docs/PLATFORM_TUTORIAL_GUIDE.md)
+- [Presentation and demonstration workflow](docs/pitch/PRESENTATION_WORKFLOW.md)
 - [ODK Central integration](docs/operations/odk-central-integration.md)
 - [Public climate intelligence product and API specification](docs/PUBLIC_CLIMATE_INTELLIGENCE.md)
 

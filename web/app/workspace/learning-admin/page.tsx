@@ -698,7 +698,11 @@ export default function LearningAdminPage() {
         <p className="eyebrow">PROGRAMME OPERATIONS</p>
         <h1 className="workspace-title">Learning <em>management.</em></h1>
         <p className="workspace-muted">Curriculum authoring, learner applications, cohort delivery, assessment review, mentorship and attendance.</p>
-        <p><Link className="secondary-action" href="/workspace/learning-admin/interventions">Open learner support and intervention review</Link></p>
+        <div className="staff-actions">
+          <Link className="secondary-action" href="/workspace/learning-admin/guide">Open learning operations tutorial</Link>
+          <Link className="secondary-action" href="/workspace/learning-admin/interventions">Open learner support and intervention review</Link>
+          <Link className="secondary-action" href="/workspace/presentation">Open presentation workflow</Link>
+        </div>
         <div className="staff-grid" aria-label="Curriculum catalogue summary">
           <article><strong>{courses.filter((course) => course.status === "published").length}</strong><span>Published learner pathways</span></article>
           <article><strong>{courses.filter((course) => course.status === "draft").length}</strong><span>Editable curriculum drafts</span></article>
