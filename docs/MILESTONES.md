@@ -771,9 +771,9 @@ Public route checks verify routing and service availability only; they do not re
 - [x] Expose the enrolled revision number in the authenticated learner progress response, resolved from the learner's own pinned enrolment revision.
 - [x] Display the pinned curriculum revision in the classroom and explain that newer publications do not silently change the learner's course version.
 - [x] Add regression coverage proving an existing learner remains on revision 1 after revision 2 is published.
-- [ ] Add revision number to learner dashboard enrolment cards and staff enrolment/cohort exports where useful.
+- [x] Add revision number to learner dashboard enrolment cards, learner application summaries and authorised staff enrolment records.
 - [x] Backend learning API tests: 2 passed; Ruff, MyPy and formatting checks passed.
 - [x] Frontend typecheck, targeted ESLint and frontend unit tests: 24 passed.
 - [ ] Complete GitHub CI and staging deployment.
 
-**Status: API and classroom UI implemented locally; focused backend/frontend tests and static checks passed. CI and staging deployment pending.**
+**Status: API, learner classroom/dashboard, staff enrolment visibility and guide correction implemented locally; focused backend/frontend tests and static checks passed. CI for commit `8e2447c` and staging deployment pending.**
