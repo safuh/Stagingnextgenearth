@@ -246,7 +246,7 @@ export default function LearnerPortalPage() {
                         {application ? (
                           <>
                             <p className="workspace-muted">Application: {application.status.replaceAll("_", " ")} · Progress {application.progress_percent}%</p>
-                            {(application.status === "approved" || application.status === "completed") && (
+                            {["approved", "in_progress", "completed"].includes(application.status) && (
                               <Link className="primary-action" href={`/learners/courses/${course.id}`}>Open classroom</Link>
                             )}
                           </>

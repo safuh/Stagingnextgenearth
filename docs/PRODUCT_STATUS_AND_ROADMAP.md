@@ -336,7 +336,8 @@ synthetic demo fixtures must remain separately labelled.
 ## M176 — Learner personal participation dashboard
 
 The authenticated learner home now combines enrolment status with the learner's
-own mentorship relationships and attendance history. It uses the existing
+own mentorship relationships and attendance history, and keeps the classroom
+action available for `in_progress` enrolments so learners can resume a course. It uses the existing
 principal-scoped, tenant-scoped `/my-mentorships` and `/my-attendance` APIs,
 shows clear empty states, limits the dashboard attendance preview to the 12
 most recent records, and uses a responsive layout. The learner UI does not

@@ -671,6 +671,7 @@ Synthetic `.test` learner identities have random undisclosed password hashes and
 - [x] Present mentorship relationship/status and recent attendance with course/session context and explicit empty states.
 - [x] Keep learner identity derived from the access token; no learner ID is accepted from the browser for personal-history reads.
 - [x] Do not render staff mentorship notes in the learner UI; intervention notes remain staff-only.
+- [x] Restore the classroom action for `in_progress` enrolments so learners can resume an already-started course.
 - [x] Keep public course discovery and unauthenticated learner views unchanged.
 - [x] Add responsive two-column history layout with a single-column mobile presentation.
 - [x] `git diff --check`, frontend typecheck, ESLint (0 errors; existing image-optimisation warnings), and frontend unit tests pass (22 tests).
