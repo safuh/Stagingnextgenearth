@@ -86,8 +86,11 @@ Public pages show approved/public projections. Draft CMS content, private member
 6. Add formative quizzes or staff-reviewed assessments where the assessment workflow is available.
 7. Add learning resources. Keep private storage references private; expose only authorised resource links.
 8. Preview the ordered curriculum and review every lesson, source, assessment instruction and accessibility detail.
-9. Publish only after the authorised content and safeguarding review is complete. Publication makes the course learner-facing and locks its current course/module/lesson structure in the existing workflow.
-10. Review the revision history endpoint/workflow as it becomes available. The versioned curriculum implementation is in progress; do not assume draft revision editing and learner-pinned historical reads are already enabled.
+9. Publish only after the authorised content and safeguarding review is complete. Publication creates an immutable learner-facing curriculum snapshot.
+10. For a published course, use **Curriculum governance → Start a new curriculum revision**. Edit the draft course details, add/update modules and lessons, and add assessments/resources while the revision is in draft.
+11. Submit the revision for review. A reviewer records a decision comment and either approves it or requests changes. A requested-changes revision returns to draft for further editing.
+12. Publish only an approved revision. The revision history shows its number, status, publication time and content counts. A new enrolment receives the latest published revision; existing enrolments remain pinned to their original version.
+13. Cohort risk review uses the assessments and deadlines belonging to each learner's pinned revision. Do not treat an assessment introduced in a later revision as overdue for an earlier cohort.
 
 ### Review and enrolment operations
 

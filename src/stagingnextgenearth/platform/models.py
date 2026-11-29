@@ -935,6 +935,42 @@ class LearningCourse(Base):
     )
 
 
+class LearningCourseRevision(Base):
+    """Immutable snapshot of a course's learner-facing curriculum."""
+
+    __tablename__ = "learning_course_revisions"
+    __table_args__ = (
+        UniqueConstraint("course_id", "revision_number", name="uq_learning_course_revision_number"),
+        CheckConstraint("status IN ('draft', 'in_review', 'approved', 'published', 'superseded')",
+                        name="ck_learning_course_revision_status"),
+        Index("ix_learning_course_revisions_course_status", "course_id", "status"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    course_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("learning_courses.id", ondelete="CASCADE"), nullable=False
+    )
+    revision_number: Mapped[int] = mapped_column(nullable=False)
+    parent_revision_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("learning_course_revisions.id", ondelete="RESTRICT"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
+    snapshot: Mapped[dict[str, object]] = mapped_column(JSON, nullable=False)
+    created_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    reviewed_by: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    published_by: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class LearningCohort(Base):
     """Tenant-scoped programme intake grouping for course enrolments."""
 
@@ -1137,6 +1173,9 @@ class LearningEnrollment(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     course_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("learning_courses.id", ondelete="CASCADE"), nullable=False
+    )
+    revision_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("learning_course_revisions.id", ondelete="RESTRICT"), nullable=True
     )
     cohort_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("learning_cohorts.id", ondelete="SET NULL"), nullable=True
@@ -1373,7 +1412,7 @@ class OrganizationAuditEvent(Base):
             "'research.ethics.review_recorded', 'learning.cohort.created', "
             "'learning.cohort.updated', 'learning.enrollment.cohort_assigned', "
             "'learning.enrollment.cohort_unassigned', 'learning.intervention.created', "
-            "'learning.intervention.updated', 'learning.intervention.resolved', 'learning.intervention.cancelled')",
+            "'learning.intervention.updated', 'learning.intervention.resolved', 'learning.intervention.cancelled', 'learning.revision.created', 'learning.revision.submitted', 'learning.revision.reviewed', 'learning.revision.published')",
             name="ck_organization_audit_event_action",
         ),
         Index(

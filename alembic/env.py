@@ -27,6 +27,7 @@ from stagingnextgenearth.platform import (  # noqa: F401
     LearningCertificate,
     LearningCohort,
     LearningCourse,
+    LearningCourseRevision,
     LearningEnrollment,
     LearningIntervention,
     LearningLesson,

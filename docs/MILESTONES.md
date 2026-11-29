@@ -734,10 +734,32 @@ Public route checks verify routing and service availability only; they do not re
 
 ## M181 — Versioned curriculum revision workflow
 
-- [ ] Define immutable published revision snapshots covering course metadata, ordered modules and lessons, assessments and linked learning resources.
-- [ ] Add draft revision creation from the current published revision, with explicit review and publication actions.
-- [ ] Keep learners enrolled against a stable revision; do not silently replace their active course content.
-- [ ] Preserve historical revision metadata and publication audit events; define how new enrolments select the current revision.
-- [ ] Add tenant isolation, authorization, migration, API and learner/staff regression coverage before enabling the workflow in staging.
+- [x] Add the revision persistence model and Alembic migration, including revision lineage, lifecycle status, immutable JSON snapshot, reviewer/publisher attribution and timestamps.
+- [x] Capture a deterministic publication snapshot of course metadata, ordered modules/lessons, assessment definitions and linked resource metadata.
+- [x] Bind new learner applications to the current published revision and backfill revision 1 for existing published courses, pinning all pre-existing enrolments during migration.
+- [x] Add a tenant-scoped, management-role-protected revision history endpoint and regression coverage for snapshot content and enrolment pinning.
+- [x] Add editable draft revisions copied from the current published snapshot, with explicit submit-for-review, approval, publication and supersession transitions.
+- [x] Record revision creation, submission, review and publication in the organisation audit stream.
+- [x] Switch public curriculum and learner curriculum, assessment catalogue, quiz display/scoring and resource reads to the appropriate published or enrolment-pinned revision.
+- [x] Require a draft revision before adding or editing modules, lessons, assessments and resources on a published course; append/update definitions in the draft snapshot while preserving earlier enrolments.
+- [x] Use enrolment-pinned assessment definitions for learner progress, quiz scoring and cohort risk-review overdue signals.
+- [x] Validate that snapshot module, lesson, assessment and resource identifiers belong to the course before review/publication.
+- [x] Validate upgrade, downgrade and re-upgrade of revisions 0075/0076 against an isolated PostgreSQL 17/PostGIS database, including existing published-course data and enrolment backfill.
+- [x] Add the learning-admin revision panel for draft creation, history, submit, approve/request changes and publish; enable curriculum editing only while a draft revision is active.
+- [x] Run the complete backend suite locally: 338 passed, 4 skipped; run frontend typecheck and 24 frontend tests.
+- [ ] Complete CI and authenticated staff/learner browser acceptance before staging deployment.
 
-**Status: scoped; implementation not started.**
+**Status: revision lifecycle, migration backfill, pinned learner operations and staff UI implemented locally; backend/frontend tests and PostgreSQL migration round-trip passed. CI, staging deployment and authenticated browser acceptance remain pending.**
+
+
+## M182 — Platform tutorial and presentation workflow
+
+- [x] Publish a role-aware tutorial covering public visitors, learners, learning staff, researchers, climate operators/reviewers and organisation administrators.
+- [x] Document portal entry points, sign-in/role boundaries, learner journeys, course authoring, enrolment, research governance, climate release controls and troubleshooting.
+- [x] Publish repeatable 7-, 12- and 20-minute presentation paths with named operating roles and preparation/rehearsal checklists.
+- [x] Add evidence/claims guardrails for synthetic climate fixtures, demo learners, imported publications, partner prospects, pilot curriculum and unaccepted integrations.
+- [x] Add audience Q&A, fallback protocol, follow-up workflow and a decision/action log template.
+- [x] Add in-product learning operations guide and presentation workspace entry points.
+- [ ] Complete authenticated browser acceptance, accessibility review and live navigation/link validation.
+
+**Status: documentation and in-product entry points pushed in `b255dac`; CI passed and both Render services deployed. Public route smoke checks passed; authenticated acceptance remains pending.**

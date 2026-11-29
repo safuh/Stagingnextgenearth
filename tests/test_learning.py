@@ -266,6 +266,20 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
             headers=admin_headers,
         )
         assert published.status_code == 200
+        revisions_response = client.get(
+            f"{base}/courses/{course_id}/revisions",
+            headers=admin_headers,
+        )
+        assert revisions_response.status_code == 200
+        revisions = revisions_response.json()
+        assert len(revisions) == 1
+        assert revisions[0]["revision_number"] == 1
+        assert revisions[0]["status"] == "published"
+        assert revisions[0]["snapshot"]["course"]["description"] == "Updated draft description."
+        assert (
+            revisions[0]["snapshot"]["modules"][0]["lessons"][0]["title"]
+            == "Assessing local climate risks"
+        )
         immutable_course_update = client.patch(
             f"{base}/courses/{course_id}",
             headers=admin_headers,
@@ -295,6 +309,26 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
             },
         )
         assert immutable_lesson_create.status_code == 409
+        unversioned_resource = client.post(
+            f"{base}/courses/{course_id}/resources",
+            headers=admin_headers,
+            json={
+                "title": "Unversioned resource",
+                "resource_type": "link",
+                "resource_url": "https://example.org",
+            },
+        )
+        assert unversioned_resource.status_code == 409
+        unversioned_assessment = client.post(
+            f"{base}/courses/{course_id}/assessments",
+            headers=admin_headers,
+            json={
+                "title": "Unversioned assessment",
+                "assessment_type": "assignment",
+                "instructions": "Submit work.",
+            },
+        )
+        assert unversioned_assessment.status_code == 409
 
         # Staff membership alone must not grant access to learner curriculum.
         employee_headers = _register(client, "learning-employee@example.org")
@@ -322,13 +356,126 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
             headers=public_learner_headers,
         )
         assert public_application.status_code == 201
+        assert public_application.json()["revision_id"] == revisions[0]["id"]
         own_applications = client.get(
             f"{base}/my-enrollments",
             headers=public_learner_headers,
         )
         assert own_applications.status_code == 200
         assert own_applications.json()[0]["course_id"] == course_id
+        assert own_applications.json()[0]["revision_id"] == revisions[0]["id"]
         assert own_applications.json()[0]["status"] == "applied"
+
+        # A new curriculum revision follows an explicit draft/review/publish lifecycle.
+        created_revision = client.post(
+            f"{base}/courses/{course_id}/revisions", headers=admin_headers
+        )
+        assert created_revision.status_code == 201
+        draft_revision = created_revision.json()
+        assert draft_revision["revision_number"] == 2
+        assert draft_revision["status"] == "draft"
+        edited_snapshot = draft_revision["snapshot"]
+        edited_snapshot["course"]["description"] = "Revised learning description."
+        updated_revision = client.patch(
+            f"{base}/courses/{course_id}/revisions/{draft_revision['id']}",
+            headers=admin_headers,
+            json={"snapshot": edited_snapshot},
+        )
+        assert updated_revision.status_code == 200
+        resource = client.post(
+            f"{base}/courses/{course_id}/resources",
+            headers=admin_headers,
+            json={
+                "title": "Climate field guide",
+                "resource_type": "research",
+                "description": "Reference material for learners.",
+                "storage_reference": "private-object-key-should-never-be-returned",
+            },
+        )
+        assert resource.status_code == 201
+        assessment = client.post(
+            f"{base}/courses/{course_id}/assessments",
+            headers=admin_headers,
+            json={
+                "title": "Climate foundations quiz",
+                "assessment_type": "quiz",
+                "instructions": "Submit your responses.",
+                "pass_mark": 60,
+            },
+        )
+        assert assessment.status_code == 201
+        automated_quiz = client.post(
+            f"{base}/courses/{course_id}/assessments",
+            headers=admin_headers,
+            json={
+                "title": "Climate decision-making quiz",
+                "assessment_type": "quiz",
+                "instructions": "Choose the best answer for each question.",
+                "pass_mark": 60,
+                "configuration": {
+                    "questions": [
+                        {
+                            "id": "q1",
+                            "prompt": "Which action reduces flood exposure?",
+                            "options": [
+                                {"id": "a", "text": "Restore wetlands"},
+                                {"id": "b", "text": "Build on floodplains"},
+                            ],
+                            "correct_option_id": "a",
+                            "points": 2,
+                        },
+                        {
+                            "id": "q2",
+                            "prompt": "What supports climate adaptation?",
+                            "options": [
+                                {"id": "a", "text": "Risk-informed planning"},
+                                {"id": "b", "text": "Ignoring local evidence"},
+                            ],
+                            "correct_option_id": "a",
+                            "points": 1,
+                        },
+                    ]
+                },
+            },
+        )
+        assert automated_quiz.status_code == 201
+        quiz_id = automated_quiz.json()["id"]
+        submitted_revision = client.post(
+            f"{base}/courses/{course_id}/revisions/{draft_revision['id']}/submit",
+            headers=admin_headers,
+        )
+        assert submitted_revision.status_code == 200
+        assert submitted_revision.json()["status"] == "in_review"
+        immutable_review_edit = client.patch(
+            f"{base}/courses/{course_id}/revisions/{draft_revision['id']}",
+            headers=admin_headers,
+            json={"snapshot": edited_snapshot},
+        )
+        assert immutable_review_edit.status_code == 409
+        approved_revision = client.post(
+            f"{base}/courses/{course_id}/revisions/{draft_revision['id']}/review",
+            headers=admin_headers,
+            json={"decision": "approved", "comment": "Content and assessment review passed."},
+        )
+        assert approved_revision.status_code == 200
+        assert approved_revision.json()["status"] == "approved"
+        published_revision = client.post(
+            f"{base}/courses/{course_id}/revisions/{draft_revision['id']}/publish",
+            headers=admin_headers,
+        )
+        assert published_revision.status_code == 200
+        assert published_revision.json()["status"] == "published"
+        revision_history = client.get(
+            f"{base}/courses/{course_id}/revisions", headers=admin_headers
+        )
+        assert [item["status"] for item in revision_history.json()] == ["published", "superseded"]
+        assert (
+            revision_history.json()[0]["snapshot"]["course"]["description"]
+            == "Revised learning description."
+        )
+        # Existing learners remain pinned to the revision they applied against.
+        pinned_application = client.get(f"{base}/my-enrollments", headers=public_learner_headers)
+        assert pinned_application.json()[0]["revision_id"] == revisions[0]["id"]
         pending_context = client.get("/api/auth/context", headers=public_learner_headers)
         assert pending_context.status_code == 200
         assert pending_context.json()["memberships"] == []
@@ -380,6 +527,21 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
         assert public_membership.status_code == 200
         assert public_membership.json()["role"] == "learner"
         assert public_membership.json()["roles"] == ["learner"]
+        original_curriculum = client.get(
+            f"{base}/courses/{course_id}/curriculum", headers=public_learner_headers
+        )
+        assert original_curriculum.status_code == 200
+        assert original_curriculum.json()["description"] == "Updated draft description."
+        original_resources = client.get(
+            f"{base}/courses/{course_id}/resources", headers=public_learner_headers
+        )
+        assert original_resources.status_code == 200
+        assert original_resources.json() == []
+        original_assessments = client.get(
+            f"{base}/courses/{course_id}/assessments", headers=public_learner_headers
+        )
+        assert original_assessments.status_code == 200
+        assert original_assessments.json() == []
         learner_context = client.get("/api/auth/context", headers=public_learner_headers)
         assert learner_context.status_code == 200
         assert learner_context.json()["identifier"] == "public-learner@example.org"
@@ -423,17 +585,6 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
             == 404
         )
 
-        resource = client.post(
-            f"{base}/courses/{course_id}/resources",
-            headers=admin_headers,
-            json={
-                "title": "Climate field guide",
-                "resource_type": "research",
-                "description": "Reference material for learners.",
-                "storage_reference": "private-object-key-should-never-be-returned",
-            },
-        )
-        assert resource.status_code == 201
         application = client.post(
             f"{base}/courses/{course_id}/enrollments",
             headers=learner_headers,
@@ -519,7 +670,7 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
         curriculum = client.get(f"{base}/courses/{course_id}/curriculum", headers=learner_headers)
         assert curriculum.status_code == 200
         assert curriculum.json()["title"] == "Community Climate Action"
-        assert curriculum.json()["description"] == "Updated draft description."
+        assert curriculum.json()["description"] == "Revised learning description."
         assert curriculum.json()["modules"][0]["title"] == "Climate foundations and local risk"
         assert (
             curriculum.json()["modules"][0]["lessons"][0]["title"]
@@ -531,17 +682,6 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
         assert resources.json()[0]["title"] == "Climate field guide"
         assert "storage_reference" not in resources.json()[0]
 
-        assessment = client.post(
-            f"{base}/courses/{course_id}/assessments",
-            headers=admin_headers,
-            json={
-                "title": "Climate foundations quiz",
-                "assessment_type": "quiz",
-                "instructions": "Submit your responses.",
-                "pass_mark": 60,
-            },
-        )
-        assert assessment.status_code == 201
         submission = client.post(
             f"{base}/assessments/{assessment.json()['id']}/submissions",
             headers=learner_headers,
@@ -593,42 +733,6 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
         assert staff_submissions.json()[0]["id"] == submission.json()["id"]
         assert staff_submissions.json()[0]["submission"]["answers"] == ["risk", "adaptation"]
 
-        automated_quiz = client.post(
-            f"{base}/courses/{course_id}/assessments",
-            headers=admin_headers,
-            json={
-                "title": "Climate decision-making quiz",
-                "assessment_type": "quiz",
-                "instructions": "Choose the best answer for each question.",
-                "pass_mark": 60,
-                "configuration": {
-                    "questions": [
-                        {
-                            "id": "q1",
-                            "prompt": "Which action reduces flood exposure?",
-                            "options": [
-                                {"id": "a", "text": "Restore wetlands"},
-                                {"id": "b", "text": "Build on floodplains"},
-                            ],
-                            "correct_option_id": "a",
-                            "points": 2,
-                        },
-                        {
-                            "id": "q2",
-                            "prompt": "What supports climate adaptation?",
-                            "options": [
-                                {"id": "a", "text": "Risk-informed planning"},
-                                {"id": "b", "text": "Ignoring local evidence"},
-                            ],
-                            "correct_option_id": "a",
-                            "points": 1,
-                        },
-                    ]
-                },
-            },
-        )
-        assert automated_quiz.status_code == 201
-        quiz_id = automated_quiz.json()["id"]
         automated_catalog = client.get(
             f"{base}/courses/{course_id}/assessments", headers=learner_headers
         )
@@ -793,6 +897,12 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
         assert revoked_verification.status_code == 200
         assert revoked_verification.json()["valid"] is False
 
+        # A later cohort receives a new revision with an overdue assignment; existing
+        # learners remain pinned to revision 2 and cannot access the new assessment.
+        overdue_revision = client.post(
+            f"{base}/courses/{course_id}/revisions", headers=admin_headers
+        )
+        assert overdue_revision.status_code == 201
         overdue = client.post(
             f"{base}/courses/{course_id}/assessments",
             headers=admin_headers,
@@ -804,6 +914,28 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
             },
         )
         assert overdue.status_code == 201
+        overdue_submit = client.post(
+            f"{base}/courses/{course_id}/revisions/{overdue_revision.json()['id']}/submit",
+            headers=admin_headers,
+        )
+        assert overdue_submit.status_code == 200
+        overdue_review = client.post(
+            f"{base}/courses/{course_id}/revisions/{overdue_revision.json()['id']}/review",
+            headers=admin_headers,
+            json={"decision": "approved", "comment": "Deadline and instructions reviewed."},
+        )
+        assert overdue_review.status_code == 200
+        overdue_publish = client.post(
+            f"{base}/courses/{course_id}/revisions/{overdue_revision.json()['id']}/publish",
+            headers=admin_headers,
+        )
+        assert overdue_publish.status_code == 200
+        old_revision_access = client.post(
+            f"{base}/assessments/{overdue.json()['id']}/submissions",
+            headers=learner_headers,
+            json={"submission": {"work": "This learner is pinned to revision 2."}},
+        )
+        assert old_revision_access.status_code == 404
 
         late_learner_headers = _register(client, "learning-late@example.org")
         late_invitation = client.post(
@@ -1357,6 +1489,128 @@ def test_cohort_risk_review_and_staff_intervention_lifecycle(tmp_path: Path) -> 
         assert initial_learner["flags"]["inactivity"]["state"] == "insufficient_data"
         assert initial_learner["flags"]["attendance"]["state"] == "insufficient_data"
         assert initial_learner["flags"]["assessments"]["state"] == "insufficient_data"
+
+        # Publish a later revision containing an overdue assessment. The first
+        # learner remains pinned to revision 1 and must not inherit that signal.
+        risk_revision = client.post(f"{base}/courses/{course_id}/revisions", headers=admin_headers)
+        assert risk_revision.status_code == 201
+        added_module = client.post(
+            f"{base}/courses/{course_id}/modules",
+            headers=admin_headers,
+            json={"title": "Applied planning", "position": 2},
+        )
+        assert added_module.status_code == 201
+        added_lesson = client.post(
+            f"{base}/modules/{added_module.json()['id']}/lessons",
+            headers=admin_headers,
+            json={
+                "title": "Build a local action plan",
+                "content_type": "text",
+                "content": "Translate the evidence into a practical local action.",
+                "position": 1,
+            },
+        )
+        assert added_lesson.status_code == 201
+        revised_module = client.patch(
+            f"{base}/courses/{course_id}/modules/{added_module.json()['id']}",
+            headers=admin_headers,
+            json={"title": "Applied adaptation"},
+        )
+        assert revised_module.status_code == 200
+        revised_lesson = client.patch(
+            f"{base}/courses/{course_id}/lessons/{added_lesson.json()['id']}",
+            headers=admin_headers,
+            json={"title": "Build an adaptation plan"},
+        )
+        assert revised_lesson.status_code == 200
+        overdue_due_at = (datetime.now(UTC) - timedelta(days=5)).isoformat()
+        overdue_assessment = client.post(
+            f"{base}/courses/{course_id}/assessments",
+            headers=admin_headers,
+            json={
+                "title": "Past-due reflection",
+                "assessment_type": "assignment",
+                "instructions": "Submit a short reflection.",
+                "due_at": overdue_due_at,
+            },
+        )
+        assert overdue_assessment.status_code == 201
+        draft_history = client.get(f"{base}/courses/{course_id}/revisions", headers=admin_headers)
+        assert draft_history.status_code == 200
+        active_snapshot = draft_history.json()[0]["snapshot"]
+        assert any(
+            item["id"] == added_module.json()["id"] and item["lessons"]
+            for item in active_snapshot["modules"]
+        ), active_snapshot["modules"]
+        risk_submit = client.post(
+            f"{base}/courses/{course_id}/revisions/{risk_revision.json()['id']}/submit",
+            headers=admin_headers,
+        )
+        assert risk_submit.status_code == 200, risk_submit.text
+        risk_approval = client.post(
+            f"{base}/courses/{course_id}/revisions/{risk_revision.json()['id']}/review",
+            headers=admin_headers,
+            json={"decision": "approved", "comment": "Review overdue assessment details."},
+        )
+        assert risk_approval.status_code == 200
+        risk_publish = client.post(
+            f"{base}/courses/{course_id}/revisions/{risk_revision.json()['id']}/publish",
+            headers=admin_headers,
+        )
+        assert risk_publish.status_code == 200
+        old_learner_assessments = client.get(
+            f"{base}/courses/{course_id}/assessments", headers=learner_headers
+        )
+        assert old_learner_assessments.status_code == 200
+        assert old_learner_assessments.json() == []
+        old_learner_curriculum = client.get(
+            f"{base}/courses/{course_id}/curriculum", headers=learner_headers
+        )
+        assert old_learner_curriculum.status_code == 200
+        assert len(old_learner_curriculum.json()["modules"]) == 1
+
+        overdue_learner_headers = _register(client, "risk-overdue@example.org")
+        overdue_invitation = client.post(
+            f"/api/organizations/{organization_id}/memberships",
+            headers=admin_headers,
+            json={"identifier": "risk-overdue@example.org", "role": "learner"},
+        )
+        assert overdue_invitation.status_code == 201
+        overdue_acceptance = client.post(
+            f"/api/organizations/{organization_id}/memberships/{overdue_invitation.json()['id']}/accept",
+            headers=overdue_learner_headers,
+        )
+        assert overdue_acceptance.status_code == 200
+        overdue_application = client.post(
+            f"{base}/courses/{course_id}/enrollments", headers=overdue_learner_headers
+        )
+        assert overdue_application.status_code == 201
+        overdue_learner_context = client.get("/api/auth/context", headers=overdue_learner_headers)
+        overdue_learner_id = overdue_learner_context.json()["user_id"]
+        overdue_enrollment_id = overdue_application.json()["id"]
+        overdue_learner_approval = client.post(
+            f"{base}/courses/{course_id}/enrollments/{overdue_learner_id}/decision",
+            headers=admin_headers,
+            json={"decision": "approved"},
+        )
+        assert overdue_learner_approval.status_code == 200
+        overdue_cohort_assignment = client.post(
+            f"{base}/courses/{course_id}/enrollments/{overdue_learner_id}/cohort",
+            headers=admin_headers,
+            json={"cohort_id": cohort_id},
+        )
+        assert overdue_cohort_assignment.status_code == 200
+        new_learner_curriculum = client.get(
+            f"{base}/courses/{course_id}/curriculum", headers=overdue_learner_headers
+        )
+        assert new_learner_curriculum.status_code == 200
+        assert len(new_learner_curriculum.json()["modules"]) == 2
+        assert new_learner_curriculum.json()["modules"][1]["title"] == "Applied adaptation"
+        assert (
+            new_learner_curriculum.json()["modules"][1]["lessons"][0]["title"]
+            == "Build an adaptation plan"
+        )
+
         assert (
             client.get(
                 f"{base}/cohorts/{cohort_id}/risk-review",
@@ -1383,19 +1637,6 @@ def test_cohort_risk_review_and_staff_intervention_lifecycle(tmp_path: Path) -> 
             },
         )
         assert recent_attendance.status_code == 201
-
-        overdue_due_at = (datetime.now(UTC) - timedelta(days=5)).isoformat()
-        overdue_assessment = client.post(
-            f"{base}/courses/{course_id}/assessments",
-            headers=admin_headers,
-            json={
-                "title": "Past-due reflection",
-                "assessment_type": "assignment",
-                "instructions": "Submit a short reflection.",
-                "due_at": overdue_due_at,
-            },
-        )
-        assert overdue_assessment.status_code == 201
 
         for index in (1, 2):
             attendance = client.post(
@@ -1428,22 +1669,33 @@ def test_cohort_risk_review_and_staff_intervention_lifecycle(tmp_path: Path) -> 
             headers=admin_headers,
         )
         assert at_risk_review.status_code == 200
-        reviewed = at_risk_review.json()["learners"][0]
+        reviewed = next(
+            item
+            for item in at_risk_review.json()["learners"]
+            if item["enrollment_id"] == overdue_enrollment_id
+        )
+        original_reviewed = next(
+            item
+            for item in at_risk_review.json()["learners"]
+            if item["enrollment_id"] == enrollment_id
+        )
+        assert original_reviewed["flags"]["assessments"]["state"] == "insufficient_data"
         assert reviewed["risk_state"] == "at_risk"
         assert reviewed["learner_ref"].startswith("Learner-")
         assert "learner_id" not in reviewed
-        assert reviewed["flags"]["inactivity"]["state"] == "clear"
-        assert reviewed["flags"]["attendance"]["state"] == "at_risk"
-        assert reviewed["flags"]["attendance"]["absence_count"] == 2
+        assert reviewed["flags"]["inactivity"]["state"] == "insufficient_data"
+        assert reviewed["flags"]["attendance"]["state"] == "insufficient_data"
+        assert original_reviewed["flags"]["attendance"]["state"] == "at_risk"
+        assert original_reviewed["flags"]["attendance"]["absence_count"] == 2
         assert reviewed["flags"]["assessments"]["state"] == "at_risk"
-        assert "repeated_absences" in reviewed["reason_codes"]
         assert "overdue_assessments" in reviewed["reason_codes"]
+        assert "repeated_absences" in original_reviewed["reason_codes"]
 
         intervention = client.post(
             f"{base}/cohorts/{cohort_id}/interventions",
             headers=admin_headers,
             json={
-                "enrollment_id": enrollment_id,
+                "enrollment_id": overdue_enrollment_id,
                 "assigned_to": admin_id,
                 "due_date": (today_utc - timedelta(days=1)).isoformat(),
                 "note": "Contact learner to discuss course schedule and study support.",
@@ -1473,7 +1725,7 @@ def test_cohort_risk_review_and_staff_intervention_lifecycle(tmp_path: Path) -> 
             f"{base}/cohorts/{cohort_id}/interventions",
             headers=admin_headers,
             json={
-                "enrollment_id": enrollment_id,
+                "enrollment_id": overdue_enrollment_id,
                 "assigned_to": "00000000-0000-0000-0000-000000000000",
                 "note": "This must not be assigned to an unknown user.",
             },
@@ -1528,7 +1780,7 @@ def test_cohort_risk_review_and_staff_intervention_lifecycle(tmp_path: Path) -> 
             f"{base}/cohorts/{cohort_id}/interventions",
             headers=admin_headers,
             json={
-                "enrollment_id": enrollment_id,
+                "enrollment_id": overdue_enrollment_id,
                 "assigned_to": admin_id,
                 "note": "Confirm the next available study support session.",
             },
@@ -1598,8 +1850,7 @@ def test_cohort_risk_review_and_staff_intervention_lifecycle(tmp_path: Path) -> 
         )
         assert audit_after_cancel.status_code == 200
         assert "learning.intervention.cancelled" in {
-            event["action"]
-            for event in audit_after_cancel.json()
+            event["action"] for event in audit_after_cancel.json()
         }
         audit_payload = " ".join(str(event["changes"]) for event in intervention_events)
         assert "Contact learner to discuss course schedule" not in audit_payload
@@ -1620,8 +1871,8 @@ def test_cohort_risk_review_and_staff_intervention_lifecycle(tmp_path: Path) -> 
             headers=admin_headers,
         )
         assert programme_review.status_code == 200
-        assert programme_review.json()["summary"]["unique_learners"] == 1
-        assert programme_review.json()["summary"]["at_risk_learners"] == 1
+        assert programme_review.json()["summary"]["unique_learners"] == 2
+        assert programme_review.json()["summary"]["at_risk_learners"] == 2
         assert programme_review.json()["summary"]["open_interventions"] == 0
 
         other_organisation = client.post(

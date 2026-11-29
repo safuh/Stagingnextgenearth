@@ -40,6 +40,20 @@ interface Course {
   programme_id: string | null;
   status: string;
 }
+interface CourseRevision {
+  id: string;
+  revision_number: number;
+  status: "draft" | "in_review" | "approved" | "published" | "superseded";
+  snapshot: {
+    course: Record<string, unknown>;
+    modules: ModuleChoice[];
+    assessments: Array<Record<string, unknown>>;
+    resources: Array<Record<string, unknown>>;
+  };
+  created_at: string;
+  reviewed_at: string | null;
+  published_at: string | null;
+}
 interface Cohort {
   id: string;
   programme_id: string;
@@ -179,6 +193,8 @@ export default function LearningAdminPage() {
   const [cohortFilter, setCohortFilter] = useState("all");
   const [courseId, setCourseId] = useState("");
   const [modules, setModules] = useState<ModuleChoice[]>([]);
+  const [revisions, setRevisions] = useState<CourseRevision[]>([]);
+  const [revisionComment, setRevisionComment] = useState("Curriculum content and assessment review completed.");
   const [curriculum, setCurriculum] = useState<{
     title: string;
     description: string;
@@ -260,14 +276,27 @@ export default function LearningAdminPage() {
 
   const refreshCurriculum = useCallback(async (id = courseId) => {
     if (!organizationId || !id) return;
+    const root = `/organizations/${organizationId}/learning/courses/${id}`;
     const outline = await apiGet<{
       title: string;
       description: string;
       modules: ModuleChoice[];
-    }>(`/organizations/${organizationId}/learning/courses/${id}/curriculum`);
-    setCurriculum(outline);
-    setModules(outline.modules);
-  }, [courseId, organizationId]);
+    }>(root + "/curriculum");
+    const selectedCourse = courses.find((course) => course.id === id);
+    const revisionItems = selectedCourse?.status === "published"
+      ? await apiGet<CourseRevision[]>(root + "/revisions")
+      : [];
+    setRevisions(revisionItems);
+    const editableRevision = revisionItems.find((revision) => revision.status === "draft");
+    const snapshotCourse = editableRevision?.snapshot.course;
+    const nextOutline = editableRevision ? {
+      title: typeof snapshotCourse?.title === "string" ? snapshotCourse.title : outline.title,
+      description: typeof snapshotCourse?.description === "string" ? snapshotCourse.description : outline.description,
+      modules: editableRevision.snapshot.modules,
+    } : outline;
+    setCurriculum(nextOutline);
+    setModules(nextOutline.modules);
+  }, [courseId, courses, organizationId]);
 
   useEffect(() => {
     if (!courseId || !organizationId) return;
@@ -398,6 +427,57 @@ export default function LearningAdminPage() {
     });
   }
 
+  async function publishCourse() {
+    if (!courseId || !organizationId) return;
+    await action("Course published with its first immutable curriculum revision.", async () => {
+      await apiPost(base + `/courses/${courseId}/publish`, {});
+      const refreshedCourses = await apiGet<Course[]>(
+        `/organizations/${organizationId}/learning/courses?include_drafts=true`,
+      );
+      setCourses(refreshedCourses);
+      const root = `/organizations/${organizationId}/learning/courses/${courseId}`;
+      const [outline, revisionItems] = await Promise.all([
+        apiGet<{ title: string; description: string; modules: ModuleChoice[] }>(root + "/curriculum"),
+        apiGet<CourseRevision[]>(root + "/revisions"),
+      ]);
+      setRevisions(revisionItems);
+      setCurriculum(outline);
+      setModules(outline.modules);
+    });
+  }
+
+  async function createRevision() {
+    if (!courseId) return;
+    await action("Draft curriculum revision created. Published learners remain on their existing revision.", async () => {
+      await apiPost<CourseRevision>(base + `/courses/${courseId}/revisions`, {});
+      await refreshCurriculum();
+    });
+  }
+
+  async function submitRevision(revisionId: string) {
+    await action("Curriculum revision submitted for review.", async () => {
+      await apiPost(base + `/courses/${courseId}/revisions/${revisionId}/submit`, {});
+      await refreshCurriculum();
+    });
+  }
+
+  async function reviewRevision(revisionId: string, decision: "approved" | "changes_requested") {
+    await action(decision === "approved" ? "Curriculum revision approved." : "Revision returned to draft for changes.", async () => {
+      await apiPost(base + `/courses/${courseId}/revisions/${revisionId}/review`, {
+        decision,
+        comment: revisionComment,
+      });
+      await refreshCurriculum();
+    });
+  }
+
+  async function publishRevision(revisionId: string) {
+    await action("New curriculum revision published. Existing enrolments retain their pinned versions.", async () => {
+      await apiPost(base + `/courses/${courseId}/revisions/${revisionId}/publish`, {});
+      await refreshCurriculum();
+    });
+  }
+
   async function createCourse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -420,7 +500,7 @@ export default function LearningAdminPage() {
     event.preventDefault();
     if (!courseId) return;
     const data = new FormData(event.currentTarget);
-    await action("Draft course details updated.", async () => {
+    const saved = await action("Draft course details updated.", async () => {
       const updated = await apiPatch<Course>(base + `/courses/${courseId}`, {
         title: data.get("title"),
         slug: data.get("slug"),
@@ -431,6 +511,7 @@ export default function LearningAdminPage() {
       });
       setCourses((current) => current.map((item) => item.id === updated.id ? updated : item));
     });
+    if (saved) await refreshCurriculum();
   }
 
   async function updateModule(moduleId: string, event: FormEvent<HTMLFormElement>) {
@@ -612,7 +693,10 @@ export default function LearningAdminPage() {
       pass_mark: Number(data.get("pass_mark")),
       configuration: {},
     }));
-    if (saved) form.reset();
+    if (saved) {
+      form.reset();
+      await refreshCurriculum();
+    }
   }
 
   async function recordAttendance(event: FormEvent<HTMLFormElement>) {
@@ -688,6 +772,10 @@ export default function LearningAdminPage() {
 
   if (loading) return <main className="workspace-shell"><p>Loading learning operations…</p></main>;
 
+  const selectedCourse = courses.find((course) => course.id === courseId);
+  const activeRevision = revisions.find((revision) => ["draft", "in_review", "approved"].includes(revision.status));
+  const canEditCurriculum = selectedCourse?.status === "draft" || activeRevision?.status === "draft";
+
   return (
     <main className="workspace-shell">
       <header className="workspace-topbar">
@@ -720,6 +808,50 @@ export default function LearningAdminPage() {
               {courses.map((course) => <option key={course.id} value={course.id}>{course.title}{course.programme_id ? ` · ${programmes.find((item) => item.id === course.programme_id)?.title ?? "Linked programme"}` : ""} · {course.status}</option>)}
             </select>
           </div>
+        )}
+        {selectedCourse?.status === "published" && (
+          <section className="staff-card" aria-labelledby="revision-workflow-heading">
+            <p className="eyebrow">CURRICULUM GOVERNANCE</p>
+            <h2 id="revision-workflow-heading">Published curriculum revisions</h2>
+            <p className="workspace-muted">Published snapshots are immutable. Create a draft revision to edit course details, modules, lessons, assessments or resources. Learners already enrolled remain on their original version.</p>
+            {!activeRevision && (
+              <button className="primary-action" disabled={busy} onClick={() => void createRevision()}>
+                Start a new curriculum revision
+              </button>
+            )}
+            {activeRevision?.status === "draft" && (
+              <div className="staff-actions">
+                <p className="workspace-muted">Revision {activeRevision.revision_number} is editable. Save your curriculum changes below, then submit it for review.</p>
+                <button className="primary-action" disabled={busy} onClick={() => void submitRevision(activeRevision.id)}>Submit revision for review</button>
+              </div>
+            )}
+            {activeRevision?.status === "in_review" && (
+              <div className="staff-form-grid">
+                <label>Review decision notes<textarea value={revisionComment} onChange={(event) => setRevisionComment(event.target.value)} minLength={3} maxLength={2000} /></label>
+                <div className="staff-actions">
+                  <button className="primary-action" disabled={busy || revisionComment.trim().length < 3} onClick={() => void reviewRevision(activeRevision.id, "approved")}>Approve revision</button>
+                  <button className="secondary-action" disabled={busy || revisionComment.trim().length < 3} onClick={() => void reviewRevision(activeRevision.id, "changes_requested")}>Request changes</button>
+                </div>
+              </div>
+            )}
+            {activeRevision?.status === "approved" && (
+              <div className="staff-actions">
+                <p className="workspace-muted">Revision {activeRevision.revision_number} has been approved and is ready to publish.</p>
+                <button className="primary-action" disabled={busy} onClick={() => void publishRevision(activeRevision.id)}>Publish approved revision</button>
+              </div>
+            )}
+            {revisions.length > 0 && (
+              <div className="staff-record-list">
+                {revisions.map((revision) => (
+                  <article className="staff-record" key={revision.id}>
+                    <strong>Revision {revision.revision_number} · {revision.status.replaceAll("_", " ")}</strong>
+                    <small>Created {new Date(revision.created_at).toLocaleString()}{revision.published_at ? ` · Published ${new Date(revision.published_at).toLocaleString()}` : ""}</small>
+                    <small>{revision.snapshot.modules.length} modules · {revision.snapshot.modules.reduce((count, module) => count + (module.lessons?.length ?? 0), 0)} lessons · {revision.snapshot.assessments.length} assessments · {revision.snapshot.resources.length} resources</small>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
         )}
         <section className="staff-card" aria-labelledby="programme-outcomes-heading">
           <p className="eyebrow">PROGRAMME PERFORMANCE</p>
@@ -793,8 +925,8 @@ export default function LearningAdminPage() {
           <section className="staff-card">
             <h2>Edit draft course</h2>
             <p className="workspace-muted">Select one of the seeded authoring drafts or create a new draft. Course, module and lesson edits are saved to the draft only; published learner content remains unchanged.</p>
-            {courses.find((course) => course.id === courseId)?.status !== "draft" ? (
-              <p className="workspace-muted">Select a draft course to edit. Published courses are read-only.</p>
+            {!canEditCurriculum ? (
+              <p className="workspace-muted">Select a draft course or start a new revision of a published course before editing.</p>
             ) : (
               <form key={courseId} onSubmit={updateCourse}>
                 <label>Title<input name="title" minLength={3} maxLength={240} defaultValue={courses.find((course) => course.id === courseId)?.title ?? ""} required /></label>
@@ -813,7 +945,7 @@ export default function LearningAdminPage() {
                   <label>Module title<input name="title" minLength={2} defaultValue={module.title} required /></label>
                   <label>Description<textarea name="description" defaultValue={module.description ?? ""} /></label>
                   <label>Position<input name="position" type="number" min="1" max="500" defaultValue={module.position} required /></label>
-                  <button className="secondary-action" disabled={busy || courses.find((course) => course.id === courseId)?.status !== "draft"}>Save module</button>
+                  <button className="secondary-action" disabled={busy || !canEditCurriculum}>Save module</button>
                 </form>
                 {module.lessons?.map((lesson) => (
                   <form key={lesson.id} onSubmit={(event) => updateLesson(module.id, lesson.id, event)}>
@@ -824,7 +956,7 @@ export default function LearningAdminPage() {
                     <label>Resource URL<input name="resource_url" type="url" defaultValue={lesson.resource_url ?? ""} /></label>
                     <label>Duration (minutes)<input name="duration_minutes" type="number" min="1" max="1440" defaultValue={lesson.duration_minutes ?? ""} /></label>
                     <label>Position<input name="position" type="number" min="1" max="500" defaultValue={lesson.position} required /></label>
-                    <button className="secondary-action" disabled={busy || courses.find((course) => course.id === courseId)?.status !== "draft"}>Save lesson</button>
+                    <button className="secondary-action" disabled={busy || !canEditCurriculum}>Save lesson</button>
                   </form>
                 ))}
               </article>
@@ -837,7 +969,7 @@ export default function LearningAdminPage() {
               <label>Module title<input name="title" minLength={2} required /></label>
               <label>Description<textarea name="description" /></label>
               <label>Position<input name="position" type="number" min="1" max="500" required /></label>
-              <button className="primary-action" disabled={busy || !courseId}>Add module</button>
+              <button className="primary-action" disabled={busy || !courseId || !canEditCurriculum}>Add module</button>
             </form>
             <form onSubmit={createLesson}>
               <h3>Add lesson</h3>
@@ -848,9 +980,9 @@ export default function LearningAdminPage() {
               <label>Resource URL<input name="resource_url" type="url" /></label>
               <label>Duration (minutes)<input name="duration_minutes" type="number" min="1" max="1440" /></label>
               <label>Position<input name="position" type="number" min="1" max="500" required /></label>
-              <button className="primary-action" disabled={busy || !courseId}>Add lesson</button>
+              <button className="primary-action" disabled={busy || !courseId || !canEditCurriculum}>Add lesson</button>
             </form>
-            <button className="secondary-action" disabled={busy || !courseId || courses.find((course) => course.id === courseId)?.status === "published"} onClick={() => action("Course published.", () => apiPost(base + `/courses/${courseId}/publish`, {}))}>Publish selected course</button>
+            <button className="secondary-action" disabled={busy || !courseId || courses.find((course) => course.id === courseId)?.status === "published"} onClick={() => void publishCourse()}>Publish selected course</button>
           </section>
           <section className="staff-card">
             <h2>Cohorts and intakes</h2>
@@ -983,7 +1115,7 @@ export default function LearningAdminPage() {
               <label>Type<select name="assessment_type"><option value="quiz">Quiz</option><option value="assignment">Assignment</option><option value="evaluation">Evaluation</option></select></label>
               <label>Instructions<textarea name="instructions" required /></label>
               <label>Pass mark (%)<input name="pass_mark" type="number" min="0" max="100" defaultValue="50" /></label>
-              <button className="primary-action" disabled={busy || !courseId}>Create assessment</button>
+              <button className="primary-action" disabled={busy || !courseId || !canEditCurriculum}>Create assessment</button>
             </form>
             <h3>Submitted work</h3>
             {submissions.length === 0 ? <p className="workspace-muted">No submissions to review.</p> : submissions.map((item) => (

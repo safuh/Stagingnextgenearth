@@ -4,12 +4,13 @@ import csv
 import hashlib
 import io
 import secrets
+from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-from sqlalchemy import case, func, select
+from sqlalchemy import case, false, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +24,7 @@ from stagingnextgenearth.platform.models import (
     LearningCertificate,
     LearningCohort,
     LearningCourse,
+    LearningCourseRevision,
     LearningEnrollment,
     LearningIntervention,
     LearningLesson,
@@ -173,7 +175,7 @@ async def get_public_course_curriculum(
     course_slug: str,
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> dict[str, object]:
-    """Expose the complete outline and lesson content for published courses only."""
+    """Expose the current published immutable curriculum snapshot."""
     course = await session.scalar(
         select(LearningCourse)
         .join(Organization, Organization.id == LearningCourse.organization_id)
@@ -185,45 +187,18 @@ async def get_public_course_curriculum(
     )
     if course is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Published course not found")
-    modules = await session.scalars(
-        select(LearningModule)
-        .where(LearningModule.course_id == course.id)
-        .order_by(LearningModule.position)
-    )
-    module_rows = modules.all()
-    outline: list[dict[str, object]] = []
-    for module in module_rows:
-        lessons = await session.scalars(
-            select(LearningLesson)
-            .where(LearningLesson.module_id == module.id)
-            .order_by(LearningLesson.position)
-        )
-        outline.append(
-            {
-                "id": module.id,
-                "title": module.title,
-                "description": module.description,
-                "position": module.position,
-                "lessons": [
-                    {
-                        "id": lesson.id,
-                        "title": lesson.title,
-                        "content_type": lesson.content_type,
-                        "content": lesson.content,
-                        "resource_url": lesson.resource_url,
-                        "duration_minutes": lesson.duration_minutes,
-                        "position": lesson.position,
-                    }
-                    for lesson in lessons.all()
-                ],
-            }
-        )
+    snapshot = await _published_snapshot(session, course)
+    course_data = snapshot.get("course", {})
     return {
         "course_id": course.id,
         "slug": course.slug,
-        "title": course.title,
-        "description": course.description,
-        "modules": outline,
+        "title": course_data.get("title", course.title)
+        if isinstance(course_data, dict)
+        else course.title,
+        "description": course_data.get("description", course.description)
+        if isinstance(course_data, dict)
+        else course.description,
+        "modules": snapshot.get("modules", []),
     }
 
 
@@ -460,6 +435,15 @@ class AttendanceBulkCreate(BaseModel):
     learners: list[AttendanceBulkLearner] = Field(min_length=1, max_length=100)
 
 
+class RevisionSnapshotUpdate(BaseModel):
+    snapshot: dict[str, object]
+
+
+class RevisionReview(BaseModel):
+    decision: Literal["approved", "changes_requested"]
+    comment: str = Field(min_length=3, max_length=2000)
+
+
 class ResourceCreate(BaseModel):
     title: str = Field(min_length=2, max_length=240)
     resource_type: Literal["document", "video", "research", "link"]
@@ -467,6 +451,126 @@ class ResourceCreate(BaseModel):
     resource_url: str | None = Field(default=None, max_length=2000)
     storage_reference: str | None = Field(default=None, max_length=160)
     lesson_id: str | None = None
+
+
+async def _course_snapshot(session: AsyncSession, course: LearningCourse) -> dict[str, object]:
+    """Capture the complete learner-facing curriculum in deterministic order."""
+    modules = list(
+        await session.scalars(
+            select(LearningModule)
+            .where(LearningModule.course_id == course.id)
+            .order_by(LearningModule.position, LearningModule.id)
+        )
+    )
+    module_items: list[dict[str, object]] = []
+    for module in modules:
+        lessons = list(
+            await session.scalars(
+                select(LearningLesson)
+                .where(LearningLesson.module_id == module.id)
+                .order_by(LearningLesson.position, LearningLesson.id)
+            )
+        )
+        module_items.append(
+            {
+                "id": module.id,
+                "title": module.title,
+                "description": module.description,
+                "position": module.position,
+                "lessons": [
+                    {
+                        "id": lesson.id,
+                        "title": lesson.title,
+                        "content_type": lesson.content_type,
+                        "content": lesson.content,
+                        "resource_url": lesson.resource_url,
+                        "duration_minutes": lesson.duration_minutes,
+                        "position": lesson.position,
+                    }
+                    for lesson in lessons
+                ],
+            }
+        )
+    assessments = list(
+        await session.scalars(
+            select(LearningAssessment)
+            .where(LearningAssessment.course_id == course.id)
+            .order_by(LearningAssessment.id)
+        )
+    )
+    resources = list(
+        await session.scalars(
+            select(LearningResource)
+            .where(LearningResource.course_id == course.id)
+            .order_by(LearningResource.id)
+        )
+    )
+    return {
+        "schema_version": 1,
+        "course": {
+            "id": course.id,
+            "organization_id": course.organization_id,
+            "programme_id": course.programme_id,
+            "title": course.title,
+            "slug": course.slug,
+            "description": course.description,
+            "category": course.category,
+            "delivery_mode": course.delivery_mode,
+        },
+        "modules": module_items,
+        "assessments": [
+            {
+                "id": item.id,
+                "title": item.title,
+                "assessment_type": item.assessment_type,
+                "instructions": item.instructions,
+                "configuration": item.configuration,
+                "pass_mark": item.pass_mark,
+                "due_at": item.due_at.isoformat() if item.due_at else None,
+            }
+            for item in assessments
+        ],
+        "resources": [
+            {
+                "id": item.id,
+                "lesson_id": item.lesson_id,
+                "title": item.title,
+                "resource_type": item.resource_type,
+                "description": item.description,
+                "resource_url": item.resource_url,
+                "storage_reference": item.storage_reference,
+            }
+            for item in resources
+        ],
+    }
+
+
+async def _current_course_revision(
+    session: AsyncSession, course: LearningCourse
+) -> LearningCourseRevision:
+    revision = await session.scalar(
+        select(LearningCourseRevision)
+        .where(
+            LearningCourseRevision.course_id == course.id,
+            LearningCourseRevision.status == "published",
+        )
+        .order_by(LearningCourseRevision.revision_number.desc())
+        .limit(1)
+    )
+    if revision is not None:
+        return revision
+    revision = LearningCourseRevision(
+        course_id=course.id,
+        revision_number=1,
+        status="published",
+        snapshot=await _course_snapshot(session, course),
+        created_by=course.created_by,
+        published_by=course.created_by,
+        published_at=datetime.now(UTC),
+    )
+    session.add(revision)
+    await session.flush()
+    return revision
 
 
 async def _course(session: AsyncSession, org_id: str, course_id: str) -> LearningCourse:
@@ -507,6 +611,77 @@ async def _approved_enrollment(
             "An approved enrollment is required",
         )
     return enrollment
+
+
+async def _enrollment_snapshot(
+    session: AsyncSession, enrollment: LearningEnrollment
+) -> dict[str, object] | None:
+    """Resolve the immutable snapshot pinned to an enrolment, if one exists."""
+    if enrollment.revision_id is None:
+        return None
+    revision = await session.scalar(
+        select(LearningCourseRevision).where(
+            LearningCourseRevision.id == enrollment.revision_id,
+            LearningCourseRevision.course_id == enrollment.course_id,
+        )
+    )
+    if revision is None:
+        raise HTTPException(409, "The curriculum revision for this enrolment is unavailable")
+    return revision.snapshot
+
+
+async def _published_snapshot(session: AsyncSession, course: LearningCourse) -> dict[str, object]:
+    revision = await _current_course_revision(session, course)
+    return revision.snapshot
+
+
+async def _draft_course_revision(session: AsyncSession, course_id: str) -> LearningCourseRevision:
+    revision = await session.scalar(
+        select(LearningCourseRevision).where(
+            LearningCourseRevision.course_id == course_id,
+            LearningCourseRevision.status == "draft",
+        )
+    )
+    if revision is None:
+        raise HTTPException(
+            409,
+            "Create a curriculum revision before adding assessments or resources "
+            "to a published course",
+        )
+    return revision
+
+
+def _snapshot_lesson_ids(snapshot: dict[str, object] | None) -> set[str] | None:
+    if snapshot is None:
+        return None
+    modules = snapshot.get("modules", [])
+    if not isinstance(modules, list):
+        raise HTTPException(409, "The pinned lesson snapshot is invalid")
+    return {
+        str(lesson.get("id"))
+        for module in modules
+        if isinstance(module, dict) and isinstance(module.get("lessons"), list)
+        for lesson in module["lessons"]
+        if isinstance(lesson, dict) and lesson.get("id")
+    }
+
+
+def _snapshot_assessment(
+    snapshot: dict[str, object] | None, assessment_id: str
+) -> dict[str, object] | None:
+    if snapshot is None:
+        return None
+    assessments = snapshot.get("assessments")
+    if not isinstance(assessments, list):
+        return None
+    return next(
+        (
+            item
+            for item in assessments
+            if isinstance(item, dict) and item.get("id") == assessment_id
+        ),
+        None,
+    )
 
 
 @router.post("/courses", response_model=CourseRead, status_code=201)
@@ -918,8 +1093,11 @@ async def update_course(
     if not await membership_has_any_role(session, membership, _MANAGE):
         raise HTTPException(403, "Course management permission required")
     course = await _course(session, organization_id, course_id)
-    if course.status != "draft":
-        raise HTTPException(409, "Only draft courses can be edited")
+    revision = (
+        await _draft_course_revision(session, course_id) if course.status == "published" else None
+    )
+    if course.status not in {"draft", "published"}:
+        raise HTTPException(409, "Archived courses cannot be edited")
     changes = body.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(422, "At least one course field must be supplied")
@@ -939,6 +1117,15 @@ async def update_course(
         changes["title"] = changes["title"].strip()
     for field, value in changes.items():
         setattr(course, field, value)
+    if revision is not None:
+        snapshot = deepcopy(revision.snapshot)
+        course_snapshot_value = snapshot.get("course")
+        if not isinstance(course_snapshot_value, dict):
+            raise HTTPException(409, "The active draft course snapshot is invalid")
+        course_snapshot = dict(course_snapshot_value)
+        course_snapshot.update(changes)
+        snapshot["course"] = course_snapshot
+        revision.snapshot = snapshot
     try:
         await session.commit()
         await session.refresh(course)
@@ -960,8 +1147,11 @@ async def update_module(
     if not await membership_has_any_role(session, membership, _MANAGE):
         raise HTTPException(403, "Course management permission required")
     course = await _course(session, organization_id, course_id)
-    if course.status != "draft":
-        raise HTTPException(409, "Modules can only be edited while the course is a draft")
+    revision = (
+        await _draft_course_revision(session, course_id) if course.status == "published" else None
+    )
+    if course.status not in {"draft", "published"}:
+        raise HTTPException(409, "Archived course modules cannot be edited")
     module = await session.scalar(
         select(LearningModule).where(
             LearningModule.id == module_id,
@@ -979,6 +1169,27 @@ async def update_module(
         changes["title"] = changes["title"].strip()
     for field, value in changes.items():
         setattr(module, field, value)
+    if revision is not None:
+        snapshot = deepcopy(revision.snapshot)
+        snapshot_modules = snapshot.get("modules")
+        if not isinstance(snapshot_modules, list):
+            raise HTTPException(409, "The active draft module snapshot is invalid")
+        modules = list(snapshot_modules)
+        target = next(
+            (item for item in modules if isinstance(item, dict) and item.get("id") == module.id),
+            None,
+        )
+        if target is None:
+            raise HTTPException(409, "Module is not part of the active draft revision")
+        target.update(
+            {
+                key: value
+                for key, value in changes.items()
+                if key in {"title", "description", "position"}
+            }
+        )
+        snapshot["modules"] = modules
+        revision.snapshot = snapshot
     try:
         await session.commit()
         await session.refresh(module)
@@ -1006,8 +1217,11 @@ async def update_lesson(
     if not await membership_has_any_role(session, membership, _MANAGE):
         raise HTTPException(403, "Course management permission required")
     course = await _course(session, organization_id, course_id)
-    if course.status != "draft":
-        raise HTTPException(409, "Lessons can only be edited while the course is a draft")
+    revision = (
+        await _draft_course_revision(session, course_id) if course.status == "published" else None
+    )
+    if course.status not in {"draft", "published"}:
+        raise HTTPException(409, "Archived course lessons cannot be edited")
     lesson = await session.scalar(
         select(LearningLesson)
         .join(LearningModule)
@@ -1028,6 +1242,41 @@ async def update_lesson(
         changes["title"] = changes["title"].strip()
     for field, value in changes.items():
         setattr(lesson, field, value)
+    if revision is not None:
+        snapshot = deepcopy(revision.snapshot)
+        snapshot_modules = snapshot.get("modules")
+        if not isinstance(snapshot_modules, list):
+            raise HTTPException(409, "The active draft module snapshot is invalid")
+        modules = list(snapshot_modules)
+        found = False
+        for module_item in modules:
+            if not isinstance(module_item, dict) or not isinstance(
+                module_item.get("lessons"), list
+            ):
+                continue
+            for lesson_item in module_item["lessons"]:
+                if isinstance(lesson_item, dict) and lesson_item.get("id") == lesson.id:
+                    lesson_item.update(
+                        {
+                            key: value
+                            for key, value in changes.items()
+                            if key
+                            in {
+                                "title",
+                                "content_type",
+                                "content",
+                                "resource_url",
+                                "duration_minutes",
+                                "position",
+                            }
+                        }
+                    )
+                    found = True
+                    break
+        if not found:
+            raise HTTPException(409, "Lesson is not part of the active draft revision")
+        snapshot["modules"] = modules
+        revision.snapshot = snapshot
     try:
         await session.commit()
         await session.refresh(lesson)
@@ -1067,9 +1316,358 @@ async def publish_course(
     if lesson_count is None:
         raise HTTPException(409, "A course needs at least one lesson before publishing")
     course.status = "published"
+    await _current_course_revision(session, course)
     await session.commit()
     await session.refresh(course)
     return CourseRead.model_validate(course)
+
+
+@router.get("/courses/{course_id}/revisions")
+async def list_course_revisions(
+    organization_id: str,
+    course_id: str,
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> list[dict[str, object]]:
+    """List immutable curriculum revision metadata for authorised course staff."""
+    if not await membership_has_any_role(session, membership, _MANAGE):
+        raise HTTPException(403, "Course revision access requires management permission")
+    await _course(session, organization_id, course_id)
+    revisions = await session.scalars(
+        select(LearningCourseRevision)
+        .where(LearningCourseRevision.course_id == course_id)
+        .order_by(LearningCourseRevision.revision_number.desc())
+    )
+    return [
+        {
+            "id": revision.id,
+            "revision_number": revision.revision_number,
+            "parent_revision_id": revision.parent_revision_id,
+            "status": revision.status,
+            "snapshot": revision.snapshot,
+            "created_at": revision.created_at,
+            "reviewed_at": revision.reviewed_at,
+            "published_at": revision.published_at,
+        }
+        for revision in revisions
+    ]
+
+
+async def _validate_revision_snapshot(
+    session: AsyncSession, snapshot: dict[str, object], course: LearningCourse
+) -> None:
+    """Reject malformed or cross-course snapshots before they enter review."""
+    if snapshot.get("schema_version") != 1:
+        raise HTTPException(422, "Unsupported curriculum snapshot schema version")
+    course_data = snapshot.get("course")
+    modules = snapshot.get("modules")
+    assessments = snapshot.get("assessments")
+    resources = snapshot.get("resources")
+    if not isinstance(course_data, dict) or not isinstance(modules, list):
+        raise HTTPException(422, "Snapshot must contain course metadata and a modules list")
+    if not isinstance(assessments, list) or not isinstance(resources, list):
+        raise HTTPException(422, "Snapshot must contain assessments and resources lists")
+    if (
+        course_data.get("id") != course.id
+        or course_data.get("organization_id") != course.organization_id
+    ):
+        raise HTTPException(422, "A revision cannot change its course or organisation identity")
+    if (
+        not str(course_data.get("title", "")).strip()
+        or not str(course_data.get("description", "")).strip()
+    ):
+        raise HTTPException(422, "Course title and description are required")
+    if not modules:
+        raise HTTPException(422, "A published curriculum must contain at least one module")
+    seen_ids: set[str] = set()
+    for module in modules:
+        if not isinstance(module, dict) or not str(module.get("title", "")).strip():
+            raise HTTPException(422, "Every module must be an object with a title")
+        module_id = str(module.get("id", ""))
+        if not module_id or module_id in seen_ids:
+            raise HTTPException(422, "Module identifiers must be present and unique")
+        seen_ids.add(module_id)
+        lessons = module.get("lessons")
+        if not isinstance(lessons, list) or not lessons:
+            raise HTTPException(422, "Every module must contain at least one lesson")
+        for lesson in lessons:
+            if not isinstance(lesson, dict) or not str(lesson.get("title", "")).strip():
+                raise HTTPException(422, "Every lesson must be an object with a title")
+            lesson_id = str(lesson.get("id", ""))
+            if not lesson_id or lesson_id in seen_ids:
+                raise HTTPException(422, "Lesson identifiers must be present and unique")
+            seen_ids.add(lesson_id)
+    if len(assessments) > 500 or len(resources) > 1000 or len(modules) > 250:
+        raise HTTPException(422, "Curriculum snapshot exceeds supported collection limits")
+    module_ids = {str(item.get("id")) for item in modules if isinstance(item, dict)}
+    existing_module_ids = set(
+        (
+            await session.scalars(
+                select(LearningModule.id).where(LearningModule.course_id == course.id)
+            )
+        ).all()
+    )
+    if not module_ids.issubset(existing_module_ids):
+        raise HTTPException(422, "Revision modules must belong to this course")
+    lesson_ids = {
+        str(lesson.get("id"))
+        for module in modules
+        if isinstance(module, dict) and isinstance(module.get("lessons"), list)
+        for lesson in module["lessons"]
+        if isinstance(lesson, dict)
+    }
+    existing_lesson_ids = set(
+        (
+            await session.scalars(
+                select(LearningLesson.id)
+                .join(LearningModule)
+                .where(LearningModule.course_id == course.id)
+            )
+        ).all()
+    )
+    if not lesson_ids.issubset(existing_lesson_ids):
+        raise HTTPException(422, "Revision lessons must belong to this course")
+    assessment_ids = {str(item.get("id")) for item in assessments if isinstance(item, dict)}
+    existing_assessment_ids = set(
+        (
+            await session.scalars(
+                select(LearningAssessment.id).where(LearningAssessment.course_id == course.id)
+            )
+        ).all()
+    )
+    if not assessment_ids.issubset(existing_assessment_ids):
+        raise HTTPException(422, "Revision assessments must belong to this course")
+    resource_ids = {str(item.get("id")) for item in resources if isinstance(item, dict)}
+    existing_resource_ids = set(
+        (
+            await session.scalars(
+                select(LearningResource.id).where(LearningResource.course_id == course.id)
+            )
+        ).all()
+    )
+    if not resource_ids.issubset(existing_resource_ids):
+        raise HTTPException(422, "Revision resources must belong to this course")
+
+
+async def _revision_audit(
+    session: AsyncSession,
+    course: LearningCourse,
+    actor_id: str,
+    action: str,
+    revision: LearningCourseRevision,
+    comment: str | None = None,
+) -> None:
+    session.add(
+        OrganizationAuditEvent(
+            organization_id=course.organization_id,
+            actor_user_id=actor_id,
+            action=action,
+            changes={
+                "course_id": course.id,
+                "revision_id": revision.id,
+                "revision_number": revision.revision_number,
+                "status": revision.status,
+                "comment": comment,
+            },
+        )
+    )
+
+
+@router.post("/courses/{course_id}/revisions", status_code=201)
+async def create_course_revision(
+    organization_id: str,
+    course_id: str,
+    principal: Annotated[Principal, Depends(get_current_principal)],
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, object]:
+    if not await membership_has_any_role(session, membership, _MANAGE):
+        raise HTTPException(403, "Course revision management permission required")
+    course = await _course(session, organization_id, course_id)
+    if course.status != "published":
+        raise HTTPException(409, "Only published courses can start a revision")
+    current = await _current_course_revision(session, course)
+    existing_draft = await session.scalar(
+        select(LearningCourseRevision.id).where(
+            LearningCourseRevision.course_id == course_id,
+            LearningCourseRevision.status.in_({"draft", "in_review", "approved"}),
+        )
+    )
+    if existing_draft:
+        raise HTTPException(
+            409, "Resolve the existing unpublished revision before creating another"
+        )
+    latest_number = await session.scalar(
+        select(func.max(LearningCourseRevision.revision_number)).where(
+            LearningCourseRevision.course_id == course_id
+        )
+    )
+    revision = LearningCourseRevision(
+        course_id=course_id,
+        revision_number=(latest_number or current.revision_number) + 1,
+        parent_revision_id=current.id,
+        status="draft",
+        snapshot=current.snapshot,
+        created_by=principal.user_id,
+    )
+    session.add(revision)
+    await session.flush()
+    await _revision_audit(session, course, principal.user_id, "learning.revision.created", revision)
+    await session.commit()
+    await session.refresh(revision)
+    return {
+        "id": revision.id,
+        "revision_number": revision.revision_number,
+        "parent_revision_id": revision.parent_revision_id,
+        "status": revision.status,
+        "snapshot": revision.snapshot,
+    }
+
+
+@router.patch("/courses/{course_id}/revisions/{revision_id}")
+async def update_course_revision(
+    organization_id: str,
+    course_id: str,
+    revision_id: str,
+    body: RevisionSnapshotUpdate,
+    principal: Annotated[Principal, Depends(get_current_principal)],
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, object]:
+    if not await membership_has_any_role(session, membership, _MANAGE):
+        raise HTTPException(403, "Course revision management permission required")
+    course = await _course(session, organization_id, course_id)
+    revision = await session.scalar(
+        select(LearningCourseRevision).where(
+            LearningCourseRevision.id == revision_id,
+            LearningCourseRevision.course_id == course_id,
+        )
+    )
+    if revision is None:
+        raise HTTPException(404, "Course revision not found")
+    if revision.status != "draft":
+        raise HTTPException(409, "Only draft revisions can be edited")
+    await _validate_revision_snapshot(session, body.snapshot, course)
+    revision.snapshot = body.snapshot
+    await session.commit()
+    await session.refresh(revision)
+    return {
+        "id": revision.id,
+        "revision_number": revision.revision_number,
+        "status": revision.status,
+    }
+
+
+@router.post("/courses/{course_id}/revisions/{revision_id}/submit")
+async def submit_course_revision(
+    organization_id: str,
+    course_id: str,
+    revision_id: str,
+    principal: Annotated[Principal, Depends(get_current_principal)],
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, object]:
+    if not await membership_has_any_role(session, membership, _MANAGE):
+        raise HTTPException(403, "Course revision management permission required")
+    course = await _course(session, organization_id, course_id)
+    revision = await session.scalar(
+        select(LearningCourseRevision).where(
+            LearningCourseRevision.id == revision_id,
+            LearningCourseRevision.course_id == course_id,
+        )
+    )
+    if revision is None:
+        raise HTTPException(404, "Course revision not found")
+    if revision.status != "draft":
+        raise HTTPException(409, "Only draft revisions can be submitted for review")
+    await _validate_revision_snapshot(session, revision.snapshot, course)
+    revision.status = "in_review"
+    await _revision_audit(
+        session, course, principal.user_id, "learning.revision.submitted", revision
+    )
+    await session.commit()
+    return {"id": revision.id, "status": revision.status}
+
+
+@router.post("/courses/{course_id}/revisions/{revision_id}/review")
+async def review_course_revision(
+    organization_id: str,
+    course_id: str,
+    revision_id: str,
+    body: RevisionReview,
+    principal: Annotated[Principal, Depends(get_current_principal)],
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, object]:
+    if not await membership_has_any_role(session, membership, _MANAGE):
+        raise HTTPException(403, "Course revision review permission required")
+    course = await _course(session, organization_id, course_id)
+    revision = await session.scalar(
+        select(LearningCourseRevision).where(
+            LearningCourseRevision.id == revision_id,
+            LearningCourseRevision.course_id == course_id,
+        )
+    )
+    if revision is None:
+        raise HTTPException(404, "Course revision not found")
+    if revision.status != "in_review":
+        raise HTTPException(409, "Only revisions in review can receive a review decision")
+    revision.reviewed_by = principal.user_id
+    revision.reviewed_at = datetime.now(UTC)
+    revision.status = "approved" if body.decision == "approved" else "draft"
+    await _revision_audit(
+        session, course, principal.user_id, "learning.revision.reviewed", revision, body.comment
+    )
+    await session.commit()
+    return {"id": revision.id, "status": revision.status, "reviewed_at": revision.reviewed_at}
+
+
+@router.post("/courses/{course_id}/revisions/{revision_id}/publish")
+async def publish_course_revision(
+    organization_id: str,
+    course_id: str,
+    revision_id: str,
+    principal: Annotated[Principal, Depends(get_current_principal)],
+    membership: Annotated[Membership, Depends(require_membership)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> dict[str, object]:
+    if not await membership_has_any_role(session, membership, _MANAGE):
+        raise HTTPException(403, "Course revision publication permission required")
+    course = await _course(session, organization_id, course_id)
+    revision = await session.scalar(
+        select(LearningCourseRevision).where(
+            LearningCourseRevision.id == revision_id,
+            LearningCourseRevision.course_id == course_id,
+        )
+    )
+    if revision is None:
+        raise HTTPException(404, "Course revision not found")
+    if revision.status != "approved":
+        raise HTTPException(409, "A revision must be approved before publication")
+    current = await session.scalar(
+        select(LearningCourseRevision)
+        .where(
+            LearningCourseRevision.course_id == course_id,
+            LearningCourseRevision.status == "published",
+        )
+        .order_by(LearningCourseRevision.revision_number.desc())
+        .limit(1)
+    )
+    if current is not None:
+        current.status = "superseded"
+    revision.status = "published"
+    revision.published_by = principal.user_id
+    revision.published_at = datetime.now(UTC)
+    await _revision_audit(
+        session, course, principal.user_id, "learning.revision.published", revision
+    )
+    await session.commit()
+    return {
+        "id": revision.id,
+        "revision_number": revision.revision_number,
+        "status": revision.status,
+        "published_at": revision.published_at,
+    }
 
 
 @router.post("/courses/{course_id}/modules", status_code=201)
@@ -1083,10 +1681,31 @@ async def create_module(
     if not await membership_has_any_role(session, membership, _MANAGE):
         raise HTTPException(403, "Course management permission required")
     course = await _course(session, organization_id, course_id)
-    if course.status != "draft":
-        raise HTTPException(409, "Modules can only be added while the course is a draft")
+    revision = (
+        await _draft_course_revision(session, course_id) if course.status == "published" else None
+    )
+    if course.status not in {"draft", "published"}:
+        raise HTTPException(409, "Archived courses cannot receive modules")
     module = LearningModule(course_id=course_id, **body.model_dump())
     session.add(module)
+    await session.flush()
+    if revision is not None:
+        snapshot = deepcopy(revision.snapshot)
+        snapshot_modules = snapshot.get("modules")
+        if not isinstance(snapshot_modules, list):
+            raise HTTPException(409, "The active draft module snapshot is invalid")
+        modules = list(snapshot_modules)
+        modules.append(
+            {
+                "id": module.id,
+                "title": module.title,
+                "description": module.description,
+                "position": module.position,
+                "lessons": [],
+            }
+        )
+        snapshot["modules"] = modules
+        revision.snapshot = snapshot
     try:
         await session.commit()
         await session.refresh(module)
@@ -1112,18 +1731,52 @@ async def create_lesson(
     if not await membership_has_any_role(session, membership, _MANAGE):
         raise HTTPException(403, "Course management permission required")
     row = await session.execute(
-        select(LearningModule, LearningCourse.status)
+        select(LearningModule, LearningCourse)
         .join(LearningCourse)
         .where(LearningModule.id == module_id, LearningCourse.organization_id == organization_id)
     )
     result = row.first()
     if result is None:
         raise HTTPException(404, "Module not found")
-    module, course_status = result
-    if course_status != "draft":
-        raise HTTPException(409, "Lessons can only be added while the course is a draft")
+    module, course = result
+    revision = (
+        await _draft_course_revision(session, course.id) if course.status == "published" else None
+    )
+    if course.status not in {"draft", "published"}:
+        raise HTTPException(409, "Archived courses cannot receive lessons")
     lesson = LearningLesson(module_id=module_id, **body.model_dump())
     session.add(lesson)
+    await session.flush()
+    if revision is not None:
+        snapshot = deepcopy(revision.snapshot)
+        snapshot_modules = snapshot.get("modules")
+        if not isinstance(snapshot_modules, list):
+            raise HTTPException(409, "The active draft module snapshot is invalid")
+        modules = list(snapshot_modules)
+        target = next(
+            (item for item in modules if isinstance(item, dict) and item.get("id") == module_id),
+            None,
+        )
+        if target is None:
+            raise HTTPException(409, "Module is not part of the active draft revision")
+        target_lessons = target.get("lessons")
+        if not isinstance(target_lessons, list):
+            raise HTTPException(409, "The active draft lesson snapshot is invalid")
+        lessons = list(target_lessons)
+        lessons.append(
+            {
+                "id": lesson.id,
+                "title": lesson.title,
+                "content_type": lesson.content_type,
+                "content": lesson.content,
+                "resource_url": lesson.resource_url,
+                "duration_minutes": lesson.duration_minutes,
+                "position": lesson.position,
+            }
+        )
+        target["lessons"] = lessons
+        snapshot["modules"] = modules
+        revision.snapshot = snapshot
     try:
         await session.commit()
         await session.refresh(lesson)
@@ -1161,8 +1814,10 @@ async def apply_for_course(
         or not await membership_has_any_role(session, existing_membership, _LEARN)
     ):
         raise HTTPException(403, "This account is not eligible for learner applications")
+    revision = await _current_course_revision(session, course)
     enrollment = LearningEnrollment(
         course_id=course_id,
+        revision_id=revision.id,
         learner_id=principal.user_id,
         status="applied",
         progress_percent=0,
@@ -1174,7 +1829,12 @@ async def apply_for_course(
     except IntegrityError as exc:
         await session.rollback()
         raise HTTPException(409, "An application already exists for this course") from exc
-    return {"id": enrollment.id, "status": enrollment.status, "applied_at": enrollment.applied_at}
+    return {
+        "id": enrollment.id,
+        "status": enrollment.status,
+        "revision_id": enrollment.revision_id,
+        "applied_at": enrollment.applied_at,
+    }
 
 
 @router.get("/my-enrollments")
@@ -1204,6 +1864,7 @@ async def my_enrollments(
         {
             "id": enrollment.id,
             "course_id": enrollment.course_id,
+            "revision_id": enrollment.revision_id,
             "course_title": title,
             "course_slug": slug,
             "cohort_id": enrollment.cohort_id,
@@ -1393,16 +2054,54 @@ async def list_course_assessments(
     membership: Annotated[Membership, Depends(require_membership)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> list[dict[str, object]]:
-    """List assessment instructions without exposing private configuration payloads."""
+    """List assessments from the learner's pinned revision, or the current staff view."""
     course = await _course(session, organization_id, course_id)
     if course.status != "published" and not await membership_has_any_role(
         session, membership, _MANAGE
     ):
         raise HTTPException(404, "Course not found")
-    if not await membership_has_any_role(session, membership, _MANAGE):
-        if not await membership_has_any_role(session, membership, _LEARN):
-            raise HTTPException(403, "Learner access required")
-        await _approved_enrollment(session, course_id, principal.user_id)
+    if await membership_has_any_role(session, membership, _MANAGE):
+        rows = await session.scalars(
+            select(LearningAssessment)
+            .where(LearningAssessment.course_id == course_id)
+            .order_by(LearningAssessment.title)
+            .limit(200)
+        )
+        return [
+            {
+                "id": row.id,
+                "title": row.title,
+                "assessment_type": row.assessment_type,
+                "instructions": row.instructions,
+                "pass_mark": row.pass_mark,
+                "due_at": row.due_at,
+                "automated": row.assessment_type == "quiz" and "questions" in row.configuration,
+            }
+            for row in rows.all()
+        ]
+    if not await membership_has_any_role(session, membership, _LEARN):
+        raise HTTPException(403, "Learner access required")
+    enrollment = await _approved_enrollment(session, course_id, principal.user_id)
+    snapshot = await _enrollment_snapshot(session, enrollment)
+    if snapshot is not None:
+        assessments = snapshot.get("assessments", [])
+        if not isinstance(assessments, list):
+            raise HTTPException(409, "The pinned assessment snapshot is invalid")
+        return [
+            {
+                "id": item.get("id"),
+                "title": item.get("title"),
+                "assessment_type": item.get("assessment_type"),
+                "instructions": item.get("instructions"),
+                "pass_mark": item.get("pass_mark"),
+                "due_at": item.get("due_at"),
+                "automated": item.get("assessment_type") == "quiz"
+                and isinstance(item.get("configuration"), dict)
+                and "questions" in item["configuration"],
+            }
+            for item in assessments
+            if isinstance(item, dict)
+        ]
     rows = await session.scalars(
         select(LearningAssessment)
         .where(LearningAssessment.course_id == course_id)
@@ -1434,11 +2133,34 @@ async def create_assessment(
 ) -> dict[str, object]:
     if not await membership_has_any_role(session, membership, _MANAGE):
         raise HTTPException(403, "Assessment management permission required")
-    await _course(session, organization_id, course_id)
+    course = await _course(session, organization_id, course_id)
+    revision = (
+        await _draft_course_revision(session, course_id) if course.status == "published" else None
+    )
     assessment = LearningAssessment(
         course_id=course_id, created_by=principal.user_id, **body.model_dump()
     )
     session.add(assessment)
+    await session.flush()
+    if revision is not None:
+        snapshot = deepcopy(revision.snapshot)
+        snapshot_assessments = snapshot.get("assessments")
+        if not isinstance(snapshot_assessments, list):
+            raise HTTPException(409, "The active draft assessment snapshot is invalid")
+        items = list(snapshot_assessments)
+        items.append(
+            {
+                "id": assessment.id,
+                "title": assessment.title,
+                "assessment_type": assessment.assessment_type,
+                "instructions": assessment.instructions,
+                "configuration": assessment.configuration,
+                "pass_mark": assessment.pass_mark,
+                "due_at": assessment.due_at.isoformat() if assessment.due_at else None,
+            }
+        )
+        snapshot["assessments"] = items
+        revision.snapshot = snapshot
     await session.commit()
     await session.refresh(assessment)
     return {
@@ -1457,7 +2179,7 @@ async def get_quiz(
     membership: Annotated[Membership, Depends(require_membership)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> dict[str, object]:
-    """Return quiz prompts and options without ever exposing answer keys."""
+    """Return quiz prompts from the learner's pinned revision without answer keys."""
     if not await membership_has_any_role(session, membership, _LEARN):
         raise HTTPException(403, "Learner access required")
     assessment = await session.scalar(
@@ -1471,22 +2193,39 @@ async def get_quiz(
     )
     if assessment is None or assessment.assessment_type != "quiz":
         raise HTTPException(404, "Quiz not found")
-    await _approved_enrollment(session, assessment.course_id, principal.user_id)
-    if assessment.due_at is not None:
-        due_at = assessment.due_at
+    enrollment = await _approved_enrollment(session, assessment.course_id, principal.user_id)
+    snapshot = await _enrollment_snapshot(session, enrollment)
+    pinned = _snapshot_assessment(snapshot, assessment_id)
+    if snapshot is not None and pinned is None:
+        raise HTTPException(404, "This assessment is not part of your enrolled curriculum revision")
+    assessment_data = pinned or {
+        "id": assessment.id,
+        "title": assessment.title,
+        "instructions": assessment.instructions,
+        "pass_mark": assessment.pass_mark,
+        "due_at": assessment.due_at.isoformat() if assessment.due_at else None,
+        "configuration": assessment.configuration,
+    }
+    due_at_value = assessment_data.get("due_at")
+    due_at = (
+        datetime.fromisoformat(due_at_value)
+        if isinstance(due_at_value, str)
+        else (None if pinned is not None else assessment.due_at)
+    )
+    if due_at is not None:
         if due_at.tzinfo is None:
             due_at = due_at.replace(tzinfo=UTC)
         if datetime.now(UTC) > due_at:
             raise HTTPException(409, "The quiz deadline has passed")
     try:
-        configuration = QuizConfiguration.model_validate(assessment.configuration)
+        configuration = QuizConfiguration.model_validate(assessment_data.get("configuration"))
     except ValidationError as exc:
         raise HTTPException(409, "This quiz is not configured for automated execution") from exc
     return {
         "id": assessment.id,
-        "title": assessment.title,
-        "instructions": assessment.instructions,
-        "pass_mark": assessment.pass_mark,
+        "title": assessment_data.get("title"),
+        "instructions": assessment_data.get("instructions"),
+        "pass_mark": assessment_data.get("pass_mark"),
         "questions": [
             {
                 "id": question.id,
@@ -1508,7 +2247,7 @@ async def submit_quiz_attempt(
     membership: Annotated[Membership, Depends(require_membership)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> dict[str, object]:
-    """Score a configured multiple-choice quiz on the server and persist the result."""
+    """Score quiz attempts against the immutable revision pinned to the learner."""
     if not await membership_has_any_role(session, membership, _LEARN):
         raise HTTPException(403, "Learner access required")
     assessment = await session.scalar(
@@ -1522,18 +2261,31 @@ async def submit_quiz_attempt(
     )
     if assessment is None or assessment.assessment_type != "quiz":
         raise HTTPException(404, "Quiz not found")
-    await _approved_enrollment(session, assessment.course_id, principal.user_id)
-    if assessment.due_at is not None:
-        due_at = assessment.due_at
+    enrollment = await _approved_enrollment(session, assessment.course_id, principal.user_id)
+    snapshot = await _enrollment_snapshot(session, enrollment)
+    pinned = _snapshot_assessment(snapshot, assessment_id)
+    if snapshot is not None and pinned is None:
+        raise HTTPException(404, "This assessment is not part of your enrolled curriculum revision")
+    assessment_data = pinned or {
+        "pass_mark": assessment.pass_mark,
+        "due_at": assessment.due_at.isoformat() if assessment.due_at else None,
+        "configuration": assessment.configuration,
+    }
+    due_at_value = assessment_data.get("due_at")
+    due_at = (
+        datetime.fromisoformat(due_at_value)
+        if isinstance(due_at_value, str)
+        else (None if pinned is not None else assessment.due_at)
+    )
+    if due_at is not None:
         if due_at.tzinfo is None:
             due_at = due_at.replace(tzinfo=UTC)
         if datetime.now(UTC) > due_at:
             raise HTTPException(409, "The quiz deadline has passed")
     try:
-        configuration = QuizConfiguration.model_validate(assessment.configuration)
+        configuration = QuizConfiguration.model_validate(assessment_data.get("configuration"))
     except ValidationError as exc:
         raise HTTPException(409, "This quiz is not configured for automated execution") from exc
-
     question_ids = {question.id for question in configuration.questions}
     if set(body.answers) != question_ids:
         raise HTTPException(422, "Submit exactly one answer for every quiz question")
@@ -1551,22 +2303,25 @@ async def submit_quiz_attempt(
     attempt = LearningAssessmentAttempt(
         assessment_id=assessment.id,
         learner_id=principal.user_id,
-        submission={"answers": body.answers},
+        submission={"answers": body.answers, "revision_id": enrollment.revision_id},
         score=score,
-        feedback="Automatically scored multiple-choice quiz",
+        feedback="Automatically scored against the learner's enrolled curriculum revision",
         evaluated_at=evaluated_at,
     )
     session.add(attempt)
     await session.commit()
     await session.refresh(attempt)
+    pass_mark_value = assessment_data.get("pass_mark")
+    pass_mark = pass_mark_value if isinstance(pass_mark_value, int) else assessment.pass_mark
     return {
         "id": attempt.id,
         "score": score,
-        "passed": score >= assessment.pass_mark,
-        "pass_mark": assessment.pass_mark,
+        "passed": score >= pass_mark,
+        "pass_mark": pass_mark,
         "earned_points": earned_points,
         "total_points": total_points,
         "submitted_at": attempt.submitted_at,
+        "revision_id": enrollment.revision_id,
     }
 
 
@@ -1594,11 +2349,18 @@ async def submit_assessment(
         raise HTTPException(404, "Assessment not found")
     if assessment.assessment_type == "quiz" and "questions" in assessment.configuration:
         raise HTTPException(409, "Use the automated quiz attempt endpoint for this assessment")
-    enrollment = await _enrollment(session, assessment.course_id, principal.user_id)
-    if enrollment.status != "approved":
-        raise HTTPException(403, "An approved enrollment is required")
-    if assessment.due_at is not None:
-        due_at = assessment.due_at
+    enrollment = await _approved_enrollment(session, assessment.course_id, principal.user_id)
+    snapshot = await _enrollment_snapshot(session, enrollment)
+    pinned = _snapshot_assessment(snapshot, assessment_id)
+    if snapshot is not None and pinned is None:
+        raise HTTPException(404, "This assessment is not part of your enrolled curriculum revision")
+    due_at_value = pinned.get("due_at") if pinned is not None else None
+    due_at = (
+        datetime.fromisoformat(due_at_value)
+        if isinstance(due_at_value, str)
+        else (None if pinned is not None else assessment.due_at)
+    )
+    if due_at is not None:
         if due_at.tzinfo is None:
             due_at = due_at.replace(tzinfo=UTC)
         if datetime.now(UTC) > due_at:
@@ -2090,17 +2852,15 @@ async def add_resource(
 ) -> dict[str, object]:
     if not await membership_has_any_role(session, membership, _MANAGE):
         raise HTTPException(403, "Learning resource management permission required")
-    await _course(session, organization_id, course_id)
+    course = await _course(session, organization_id, course_id)
+    revision = (
+        await _draft_course_revision(session, course_id) if course.status == "published" else None
+    )
     if body.lesson_id is not None:
         lesson = await session.scalar(
             select(LearningLesson)
             .join(LearningModule)
-            .join(LearningCourse)
-            .where(
-                LearningLesson.id == body.lesson_id,
-                LearningCourse.id == course_id,
-                LearningCourse.organization_id == organization_id,
-            )
+            .where(LearningLesson.id == body.lesson_id, LearningModule.course_id == course_id)
         )
         if lesson is None:
             raise HTTPException(404, "Lesson not found in this course")
@@ -2112,6 +2872,26 @@ async def add_resource(
         course_id=course_id, uploaded_by=principal.user_id, **body.model_dump()
     )
     session.add(resource)
+    await session.flush()
+    if revision is not None:
+        snapshot = deepcopy(revision.snapshot)
+        snapshot_resources = snapshot.get("resources")
+        if not isinstance(snapshot_resources, list):
+            raise HTTPException(409, "The active draft resource snapshot is invalid")
+        items = list(snapshot_resources)
+        items.append(
+            {
+                "id": resource.id,
+                "lesson_id": resource.lesson_id,
+                "title": resource.title,
+                "resource_type": resource.resource_type,
+                "description": resource.description,
+                "resource_url": resource.resource_url,
+                "storage_reference": resource.storage_reference,
+            }
+        )
+        snapshot["resources"] = items
+        revision.snapshot = snapshot
     await session.commit()
     await session.refresh(resource)
     return {
@@ -2150,6 +2930,10 @@ async def complete_lesson(
         )
     ) or ""
     enrollment = await _approved_enrollment(session, course_id, principal.user_id)
+    snapshot = await _enrollment_snapshot(session, enrollment)
+    pinned_lesson_ids = _snapshot_lesson_ids(snapshot)
+    if pinned_lesson_ids is not None and lesson_id not in pinned_lesson_ids:
+        raise HTTPException(404, "This lesson is not part of your enrolled curriculum revision")
 
     completion = await session.scalar(
         select(LearningLessonCompletion).where(
@@ -2165,25 +2949,41 @@ async def complete_lesson(
             )
         )
 
-    lesson_ids = await session.scalars(
-        select(LearningLesson.id)
-        .join(LearningModule)
-        .where(LearningModule.course_id == enrollment.course_id)
-    )
-    total_lessons = set(lesson_ids.all())
-    assessment_rows = await session.scalars(
-        select(LearningAssessment).where(LearningAssessment.course_id == enrollment.course_id)
-    )
-    assessments = assessment_rows.all()
-    attempts = await session.scalars(
-        select(LearningAssessmentAttempt)
-        .join(LearningAssessment)
-        .where(
-            LearningAssessment.course_id == enrollment.course_id,
-            LearningAssessmentAttempt.learner_id == principal.user_id,
+    if pinned_lesson_ids is not None:
+        total_lessons = pinned_lesson_ids
+    else:
+        lesson_ids = await session.scalars(
+            select(LearningLesson.id)
+            .join(LearningModule)
+            .where(LearningModule.course_id == enrollment.course_id)
         )
+        total_lessons = set(lesson_ids.all())
+    snapshot_assessments = snapshot.get("assessments") if snapshot is not None else None
+    if isinstance(snapshot_assessments, list):
+        assessment_definitions = [
+            item for item in snapshot_assessments if isinstance(item, dict) and item.get("id")
+        ]
+        pass_marks = {
+            str(item["id"]): int(item.get("pass_mark", 100)) for item in assessment_definitions
+        }
+    else:
+        assessment_rows = await session.scalars(
+            select(LearningAssessment).where(LearningAssessment.course_id == enrollment.course_id)
+        )
+        assessments = assessment_rows.all()
+        assessment_definitions = [{"id": item.id} for item in assessments]
+        pass_marks = {item.id: item.pass_mark for item in assessments}
+    assessment_ids = set(pass_marks)
+    attempt_query = select(LearningAssessmentAttempt).where(
+        LearningAssessmentAttempt.learner_id == principal.user_id
     )
-    pass_marks = {item.id: item.pass_mark for item in assessments}
+    if assessment_ids:
+        attempt_query = attempt_query.where(
+            LearningAssessmentAttempt.assessment_id.in_(assessment_ids)
+        )
+    else:
+        attempt_query = attempt_query.where(false())
+    attempts = await session.scalars(attempt_query)
     passed_assessments = {
         attempt.assessment_id
         for attempt in attempts.all()
@@ -2197,7 +2997,7 @@ async def complete_lesson(
     completed_lessons = set(completion_rows.all())
     completed_lessons.add(lesson_id)
 
-    total_units = len(total_lessons) + len(assessments)
+    total_units = len(total_lessons) + len(assessment_definitions)
     completed_units = len(total_lessons & completed_lessons) + len(passed_assessments)
     enrollment.progress_percent = int(completed_units * 100 / total_units)
     certificate = None
@@ -2325,24 +3125,40 @@ async def course_curriculum(
     membership: Annotated[Membership, Depends(require_membership)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> dict[str, object]:
-    """Return ordered modules and lessons without exposing draft content to learners."""
+    """Return the learner's pinned curriculum, or the current published staff view."""
     course = await _course(session, organization_id, course_id)
-    if course.status != "published" and not await membership_has_any_role(
-        session, membership, _MANAGE
-    ):
+    is_manager = await membership_has_any_role(session, membership, _MANAGE)
+    if course.status != "published" and not is_manager:
         raise HTTPException(404, "Course not found")
-    if not await membership_has_any_role(session, membership, _MANAGE):
+    if not is_manager:
         if not await membership_has_any_role(session, membership, _LEARN):
             raise HTTPException(403, "Learner access required")
-        await _approved_enrollment(session, course_id, principal.user_id)
+        enrollment = await _approved_enrollment(session, course_id, principal.user_id)
+        snapshot = await _enrollment_snapshot(session, enrollment)
+    else:
+        snapshot = (
+            await _published_snapshot(session, course) if course.status == "published" else None
+        )
+    if snapshot is not None:
+        course_data = snapshot.get("course", {})
+        return {
+            "course_id": course.id,
+            "title": course_data.get("title", course.title)
+            if isinstance(course_data, dict)
+            else course.title,
+            "description": course_data.get("description", course.description)
+            if isinstance(course_data, dict)
+            else course.description,
+            "modules": snapshot.get("modules", []),
+            "revision_id": enrollment.revision_id if not is_manager else None,
+        }
     modules = await session.scalars(
         select(LearningModule)
         .where(LearningModule.course_id == course_id)
         .order_by(LearningModule.position)
     )
-    module_rows = modules.all()
     result: list[dict[str, object]] = []
-    for module in module_rows:
+    for module in modules.all():
         lessons = await session.scalars(
             select(LearningLesson)
             .where(LearningLesson.module_id == module.id)
@@ -2511,16 +3327,36 @@ async def list_learning_resources(
     membership: Annotated[Membership, Depends(require_membership)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> list[dict[str, object]]:
-    """List course resources while never returning internal storage references."""
+    """List resources from the learner's pinned revision without exposing storage keys."""
     course = await _course(session, organization_id, course_id)
-    if course.status != "published" and not await membership_has_any_role(
-        session, membership, _MANAGE
-    ):
+    is_manager = await membership_has_any_role(session, membership, _MANAGE)
+    if course.status != "published" and not is_manager:
         raise HTTPException(404, "Course not found")
-    if not await membership_has_any_role(session, membership, _MANAGE):
+    if not is_manager:
         if not await membership_has_any_role(session, membership, _LEARN):
             raise HTTPException(403, "Learner access required")
-        await _approved_enrollment(session, course_id, principal.user_id)
+        enrollment = await _approved_enrollment(session, course_id, principal.user_id)
+        snapshot = await _enrollment_snapshot(session, enrollment)
+    else:
+        snapshot = (
+            await _published_snapshot(session, course) if course.status == "published" else None
+        )
+    if snapshot is not None:
+        resources = snapshot.get("resources", [])
+        if not isinstance(resources, list):
+            raise HTTPException(409, "The curriculum resource snapshot is invalid")
+        return [
+            {
+                "id": item.get("id"),
+                "lesson_id": item.get("lesson_id"),
+                "title": item.get("title"),
+                "resource_type": item.get("resource_type"),
+                "description": item.get("description"),
+                "resource_url": item.get("resource_url"),
+            }
+            for item in resources
+            if isinstance(item, dict)
+        ]
     resources = await session.scalars(
         select(LearningResource)
         .where(LearningResource.course_id == course_id)
@@ -3149,6 +3985,7 @@ async def _cohort_risk_review(
 
     lesson_activity: dict[str, datetime] = {}
     assessment_activity: dict[tuple[str, str], datetime] = {}
+    assessment_activity_by_revision_item: dict[tuple[str, str, str], datetime] = {}
     attended_activity: dict[tuple[str, str], date] = {}
     attendance_counts: dict[tuple[str, str], tuple[int, int]] = {}
     due_assessments: dict[str, list[LearningAssessment]] = {}
@@ -3173,6 +4010,7 @@ async def _cohort_risk_review(
         assessment_activity_rows = await session.execute(
             select(
                 LearningAssessment.course_id,
+                LearningAssessment.id,
                 LearningAssessmentAttempt.learner_id,
                 func.max(LearningAssessmentAttempt.submitted_at),
             )
@@ -3184,13 +4022,28 @@ async def _cohort_risk_review(
                 LearningAssessment.course_id.in_(course_ids),
                 LearningAssessmentAttempt.learner_id.in_(learner_ids),
             )
-            .group_by(LearningAssessment.course_id, LearningAssessmentAttempt.learner_id)
+            .group_by(
+                LearningAssessment.course_id,
+                LearningAssessment.id,
+                LearningAssessmentAttempt.learner_id,
+            )
         )
-        assessment_activity = {
-            (str(course_id), str(learner_id)): _learning_utc(last_submitted)
-            for course_id, learner_id, last_submitted in assessment_activity_rows.all()
+        assessment_activity_by_revision_item = {
+            (str(course_id), str(assessment_id), str(learner_id)): _learning_utc(last_submitted)
+            for course_id, assessment_id, learner_id, last_submitted in (
+                assessment_activity_rows.all()
+            )
             if last_submitted is not None
         }
+        for (
+            course_id,
+            _assessment_id,
+            learner_id,
+        ), last_submitted in assessment_activity_by_revision_item.items():
+            key = (course_id, learner_id)
+            assessment_activity[key] = max(
+                assessment_activity.get(key, last_submitted), last_submitted
+            )
 
         attended_rows = await session.execute(
             select(
@@ -3266,9 +4119,35 @@ async def _cohort_risk_review(
     learner_reviews: list[dict[str, object]] = []
     for enrollment in enrollments:
         key = (enrollment.course_id, enrollment.learner_id)
+        pinned_snapshot = await _enrollment_snapshot(session, enrollment)
+        if pinned_snapshot is not None:
+            snapshot_assessments = pinned_snapshot.get("assessments", [])
+            pinned_assessment_ids = (
+                {
+                    str(item.get("id"))
+                    for item in snapshot_assessments
+                    if isinstance(item, dict) and item.get("id")
+                }
+                if isinstance(snapshot_assessments, list)
+                else set()
+            )
+            pinned_assessment_activity = [
+                value
+                for (
+                    course_id,
+                    assessment_id,
+                    learner_id,
+                ), value in assessment_activity_by_revision_item.items()
+                if course_id == enrollment.course_id
+                and learner_id == enrollment.learner_id
+                and assessment_id in pinned_assessment_ids
+            ]
+            latest_assessment_activity = max(pinned_assessment_activity, default=None)
+        else:
+            latest_assessment_activity = assessment_activity.get(key)
         last_activity_candidates = [
             lesson_activity.get(enrollment.id),
-            assessment_activity.get(key),
+            latest_assessment_activity,
         ]
         attended_on = attended_activity.get(key)
         if attended_on is not None:
@@ -3323,21 +4202,48 @@ async def _cohort_risk_review(
                 "window_days": cohort.absence_window_days,
             }
 
-        assessments = due_assessments.get(enrollment.course_id, [])
+        if pinned_snapshot is None:
+            assessment_definitions: list[dict[str, object]] = [
+                {
+                    "id": item.id,
+                    "title": item.title,
+                    "due_at": item.due_at,
+                }
+                for item in due_assessments.get(enrollment.course_id, [])
+            ]
+        else:
+            snapshot_items = pinned_snapshot.get("assessments", [])
+            assessment_definitions = (
+                [
+                    item
+                    for item in snapshot_items
+                    if isinstance(item, dict) and item.get("due_at") is not None
+                ]
+                if isinstance(snapshot_items, list)
+                else []
+            )
         overdue_items: list[dict[str, object]] = []
-        for assessment in assessments:
-            due_at = _learning_utc(assessment.due_at) if assessment.due_at else None
+        for assessment_item in assessment_definitions:
+            due_value = assessment_item.get("due_at")
+            if isinstance(due_value, str):
+                due_datetime = datetime.fromisoformat(due_value)
+            elif isinstance(due_value, datetime):
+                due_datetime = due_value
+            else:
+                due_datetime = None
+            due_at = _learning_utc(due_datetime) if due_datetime is not None else None
+            assessment_id = str(assessment_item.get("id", ""))
             if due_at is None or due_at + timedelta(days=cohort.overdue_grace_days) >= now:
                 continue
-            if (assessment.id, enrollment.learner_id) not in attempts_by_assessment_learner:
+            if (assessment_id, enrollment.learner_id) not in attempts_by_assessment_learner:
                 overdue_items.append(
                     {
-                        "assessment_id": assessment.id,
-                        "title": assessment.title,
+                        "assessment_id": assessment_id,
+                        "title": assessment_item.get("title"),
                         "due_at": due_at,
                     }
                 )
-        if not assessments:
+        if not assessment_definitions:
             assessment_flag: dict[str, object] = {
                 "state": "insufficient_data",
                 "reason_code": "no_assessments_with_due_dates",
