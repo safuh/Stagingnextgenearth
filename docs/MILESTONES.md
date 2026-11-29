@@ -747,9 +747,10 @@ Public route checks verify routing and service availability only; they do not re
 - [x] Validate upgrade, downgrade and re-upgrade of revisions 0075/0076 against an isolated PostgreSQL 17/PostGIS database, including existing published-course data and enrolment backfill.
 - [x] Add the learning-admin revision panel for draft creation, history, submit, approve/request changes and publish; enable curriculum editing only while a draft revision is active.
 - [x] Run the complete backend suite locally: 338 passed, 4 skipped; run frontend typecheck and 24 frontend tests.
-- [ ] Complete CI and authenticated staff/learner browser acceptance before staging deployment.
+- [x] Complete GitHub CI across Python 3.11/3.12/3.13, web, geospatial and operations jobs; deploy API and web to staging and verify migrations 0075/0076.
+- [ ] Complete authenticated staff/learner browser acceptance and accessibility review.
 
-**Status: revision lifecycle, migration backfill, pinned learner operations and staff UI implemented locally; backend/frontend tests and PostgreSQL migration round-trip passed. CI, staging deployment and authenticated browser acceptance remain pending.**
+**Status: revision lifecycle, migration backfill, pinned learner operations and staff UI are deployed to staging in `ac864f5`; 338 backend tests, 24 frontend tests, typecheck, lint, PostgreSQL migration round-trip and all six CI jobs passed. Authenticated browser acceptance remains pending.**
 
 
 ## M182 — Platform tutorial and presentation workflow
@@ -762,4 +763,4 @@ Public route checks verify routing and service availability only; they do not re
 - [x] Add in-product learning operations guide and presentation workspace entry points.
 - [ ] Complete authenticated browser acceptance, accessibility review and live navigation/link validation.
 
-**Status: documentation and in-product entry points pushed in `b255dac`; CI passed and both Render services deployed. Public route smoke checks passed; authenticated acceptance remains pending.**
+**Status: documentation and in-product entry points pushed in `b255dac`; CI and both Render deployments succeeded. Public route smoke checks passed; authenticated browser acceptance and accessibility review remain pending.**
