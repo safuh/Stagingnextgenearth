@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { apiGet, apiPost, clearSession, getAuthenticationContext, restoreSession } from "@/lib/api";
 import { ORGANIZATION_SLUG } from "@/lib/organization";
+import { saveThenRefresh } from "@/lib/mutation-feedback";
 
 type Course = {
   id: string;
@@ -126,14 +127,15 @@ export default function LearnerPortalPage() {
     setError("");
     setNotice("");
     try {
-      const result = await apiPost<{ id: string; status: string }>(
-        `/organizations/${course.organization_id}/learning/courses/${course.id}/enrollments`,
-        {},
+      const outcome = await saveThenRefresh(
+        () => apiPost<{ id: string; status: string }>(
+          `/organizations/${course.organization_id}/learning/courses/${course.id}/enrollments`,
+          {},
+        ),
+        (result) => setNotice(`Application submitted for ${course.title}. Status: ${result.status}.`),
+        loadLearnerData,
       );
-      setNotice(`Application submitted for ${course.title}. Status: ${result.status}.`);
-      try {
-        await loadLearnerData();
-      } catch {
+      if (!outcome.refreshed) {
         setError("Your course application was saved, but the learner dashboard could not refresh. Reload this page to see the latest application status.");
       }
     } catch (cause) {

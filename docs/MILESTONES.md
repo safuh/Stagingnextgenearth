@@ -711,8 +711,8 @@ Public route checks verify routing and service availability only; they do not re
 - [x] Preserve successful course-application confirmation when the subsequent learner-dashboard refresh fails.
 - [x] Distinguish application-write failures from dashboard-read failures and instruct the learner to reload for the latest status.
 - [x] Keep application authorization, approval and enrolment policy unchanged.
-- [x] Frontend TypeScript typecheck passed; ESLint passed with five pre-existing image-optimisation warnings; frontend tests 22/22 passed; `git diff --check` passed.
-- [ ] Add frontend regression coverage for post-application refresh failure.
+- [x] Frontend TypeScript typecheck passed; ESLint passed with five pre-existing image-optimisation warnings; frontend tests 24/24 passed; `git diff --check` passed.
+- [x] Add focused regression tests proving successful application writes remain successful when dashboard refresh fails, and failed writes do not trigger refresh or success feedback.
 - [x] Backend integration suite exercises public application, staff approval, cohort assignment, learner classroom progress, assessment and certificate issuance/verification/revocation.
 - [x] GitHub Actions run `46262255811` passed all six jobs (Python 3.11/3.12/3.13, geospatial, operations scripts and web).
 - [x] Both Render API and web services are live on commit `c13fae68325e2ac511591adbac738e9243ca4801`.
