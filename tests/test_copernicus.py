@@ -92,3 +92,40 @@ def test_era5_preserves_hourly_request_boundaries() -> None:
         request.end - timedelta(microseconds=1),
     )
     assert payload["day"] == ["01"]
+
+
+def test_era5_uses_configured_cds_credentials(monkeypatch) -> None:
+    import sys
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from pydantic import SecretStr
+
+    from stagingnextgenearth.providers import copernicus
+
+    received: dict[str, str] = {}
+
+    class FakeClient:
+        def __init__(self, *, url: str, key: str) -> None:
+            received["url"] = url
+            received["key"] = key
+
+        def retrieve(self, dataset: str, request: dict, target: str) -> None:
+            assert dataset == "reanalysis-era5-single-levels"
+            Path(target).write_bytes(b"fake-data")
+
+    monkeypatch.setattr(
+        copernicus,
+        "get_settings",
+        lambda: SimpleNamespace(
+            cdsapi_url="https://cds.climate.copernicus.eu/api",
+            cdsapi_key=SecretStr("dummy-key"),
+        ),
+    )
+    monkeypatch.setitem(sys.modules, "cdsapi", SimpleNamespace(Client=FakeClient))
+
+    assert CopernicusERA5Provider()._retrieve({}) == b"fake-data"
+    assert received == {
+        "url": "https://cds.climate.copernicus.eu/api",
+        "key": "dummy-key",
+    }

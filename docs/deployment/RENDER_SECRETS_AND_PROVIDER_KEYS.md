@@ -83,7 +83,7 @@ Google sign-in authenticates an existing invited local account; it does not crea
 | NASA POWER | No API key is required by the current adapter. | No secret to add. |
 | CHIRPS v3 | No API key is required by the current adapter. | No secret to add. Respect provider terms, citation and request limits. |
 | OpenAlex | Current DOI/OpenAlex-ID lookup uses the public Works endpoint without an API key. | No secret required for the implemented lookup. A key is not currently consumed by this application; do not add a guessed variable. |
-| Copernicus CDS / ERA5 | CDS account, accepted dataset terms and API token are required. Optional CDS/NetCDF dependencies must also be present in the deployed API image. | Configure the CDS client credentials on the API service as `CDSAPI_URL` and `CDSAPI_KEY` if supported by the installed `cdsapi` client version. The key is secret. Validate the exact client version and perform a bounded test request before treating ERA5 as operational. Never place the token in a browser or repository. |
+| Copernicus CDS / ERA5 | CDS account, accepted dataset terms and API token are required. Optional CDS/NetCDF dependencies must also be present in the deployed API image. | Configure the CDS client credentials on the API service as `CDSAPI_URL` (defaults to `https://cds.climate.copernicus.eu/api`) and `CDSAPI_KEY`. The current production image installs `cdsapi`, `xarray` and `netCDF4`, and the adapter passes the URL/token directly to the CDS client. The key is secret. Perform a bounded test request after accepting the dataset terms before treating ERA5 as operational. Never place the token in a browser or repository. |
 | ODK Central | Per-organisation Central URL, username and password are entered through the authenticated ODK connection screen; password is encrypted at rest. | API service: `ODK_ENCRYPTION_KEY` and `ODK_TLS_VERIFY=true`. Generate a Fernet key with the command below. Configure a dedicated non-production Central account in the portal, not as a shared global API key. |
 
 Generate the ODK encryption key locally:
@@ -154,11 +154,11 @@ If a key has ever been committed, pasted into an issue/chat, or shipped to a bro
 1. Confirm the Render API and web services are attached to the intended staging branch and the API health endpoint is healthy.
 2. Confirm the API uses the intended Render PostgreSQL **internal** URL and that migrations have been applied.
 3. Set/verify `JWT_SECRET_KEY`, `PUBLIC_BASE_URL`, `ENVIRONMENT` and `DEPLOYMENT_STAGE`.
-4. Configure SMTP, then send and accept one invitation using a controlled mailbox.
+4. If SMTP is not available, keep it unconfigured and use the staging-only manual invitation-link workflow.
 5. Configure Google OAuth, then test the exact callback with an already-invited controlled account.
 6. Configure ODK encryption and a non-production Central account; verify connection and form discovery.
 7. Configure object storage and scanner only when the storage workflow is ready for acceptance.
-8. Configure Copernicus only after CDS terms, token, optional dependencies and a bounded test request are ready.
+8. Configure Copernicus only after CDS terms and a bounded test request are ready.
 9. Test NASA POWER/CHIRPS provider calls separately; no API key should be invented for these adapters.
 10. Recheck the public website, learner sign-in, account security, invitation acceptance and research/climate workspace in a real browser.
 

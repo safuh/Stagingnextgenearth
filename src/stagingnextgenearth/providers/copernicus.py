@@ -18,6 +18,7 @@ from stagingnextgenearth.climate_ingestion import (
     ClimateMeasurement,
     ClimateProviderRequest,
 )
+from stagingnextgenearth.core.config import get_settings
 
 ERA5_SINGLE_LEVELS_DATASET = "reanalysis-era5-single-levels"
 COPERNICUS_CITATION = (
@@ -153,7 +154,14 @@ class CopernicusERA5Provider:
                 raise RuntimeError(
                     "Copernicus ERA5 retrieval requires the optional CDS and NetCDF libraries"
                 ) from exc
-            factory = cdsapi.Client
+            settings = get_settings()
+            if settings.cdsapi_key is not None:
+                api_key = settings.cdsapi_key.get_secret_value()
+                api_url = str(settings.cdsapi_url)
+                def factory():
+                    return cdsapi.Client(url=api_url, key=api_key)
+            else:
+                factory = cdsapi.Client
         with tempfile.TemporaryDirectory(prefix="nextgen-era5-") as directory:
             target = Path(directory) / "era5.nc"
             factory().retrieve(ERA5_SINGLE_LEVELS_DATASET, request, str(target))

@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     google_oidc_client_id: str | None = None
     google_oidc_client_secret: SecretStr | None = None
     google_oidc_redirect_uri: AnyHttpUrl | None = None
+    cdsapi_url: AnyHttpUrl = AnyHttpUrl("https://cds.climate.copernicus.eu/api")
+    cdsapi_key: SecretStr | None = None
     identity_action_token_minutes: int = Field(default=30, ge=5, le=1440)
     identity_manual_invitation_links_enabled: bool = False
     public_climate_rate_limit_requests: int = Field(default=60, ge=1, le=10000)
@@ -171,6 +173,8 @@ class Settings(BaseSettings):
             raise ValueError("Google OIDC client ID and secret must be configured together")
         if self.google_oidc_client_id and self.google_oidc_redirect_uri is None:
             raise ValueError("GOOGLE_OIDC_REDIRECT_URI is required when Google OIDC is enabled")
+        if self.cdsapi_key is not None and not self.cdsapi_key.get_secret_value().strip():
+            raise ValueError("CDSAPI_KEY must not be blank")
         if self.object_storage_enabled and not self.object_storage_bucket:
             raise ValueError("OBJECT_STORAGE_BUCKET is required when object storage is enabled")
         if self.object_storage_enabled and (
