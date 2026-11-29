@@ -713,6 +713,18 @@ Public route checks verify routing and service availability only; they do not re
 - [x] Keep application authorization, approval and enrolment policy unchanged.
 - [x] Frontend TypeScript typecheck passed; ESLint passed with five pre-existing image-optimisation warnings; frontend tests 22/22 passed; `git diff --check` passed.
 - [ ] Add regression coverage for post-application refresh failure and complete authenticated learner journey acceptance.
-- [ ] GitHub CI and staging deployment for this increment.
+- [x] GitHub Actions run `46262255811` passed all six jobs (Python 3.11/3.12/3.13, geospatial, operations scripts and web).
+- [x] Both Render API and web services are live on commit `c13fae68325e2ac511591adbac738e9243ca4801`.
+- [ ] Authenticated learner browser acceptance for application, approval, classroom access, progress and certificate.
 
-**Status: implementation and local frontend checks complete; CI, deployment and authenticated acceptance pending.**
+## M180 — Published curriculum structural integrity
+
+- [x] Block module creation after course publication.
+- [x] Block lesson creation after course publication, including through a module belonging to a published course.
+- [x] Preserve draft authoring and existing draft-only course/module/lesson editing behaviour.
+- [x] Add regression assertions proving both published-course creation paths return HTTP 409.
+- [x] Focused learning API tests: 2 passed; Ruff and `git diff --check` passed.
+- [ ] Full CI and staging deployment.
+- [ ] Define an explicit reviewed revision/version workflow before allowing changes to published curriculum.
+
+**Status: implementation and focused tests complete; CI, deployment and authenticated staff acceptance pending.**

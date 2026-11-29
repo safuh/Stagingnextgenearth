@@ -1082,7 +1082,9 @@ async def create_module(
 ) -> dict[str, object]:
     if not await membership_has_any_role(session, membership, _MANAGE):
         raise HTTPException(403, "Course management permission required")
-    await _course(session, organization_id, course_id)
+    course = await _course(session, organization_id, course_id)
+    if course.status != "draft":
+        raise HTTPException(409, "Modules can only be added while the course is a draft")
     module = LearningModule(course_id=course_id, **body.model_dump())
     session.add(module)
     try:
@@ -1109,13 +1111,17 @@ async def create_lesson(
 ) -> dict[str, object]:
     if not await membership_has_any_role(session, membership, _MANAGE):
         raise HTTPException(403, "Course management permission required")
-    module = await session.scalar(
-        select(LearningModule)
+    row = await session.execute(
+        select(LearningModule, LearningCourse.status)
         .join(LearningCourse)
         .where(LearningModule.id == module_id, LearningCourse.organization_id == organization_id)
     )
-    if module is None:
+    result = row.first()
+    if result is None:
         raise HTTPException(404, "Module not found")
+    module, course_status = result
+    if course_status != "draft":
+        raise HTTPException(409, "Lessons can only be added while the course is a draft")
     lesson = LearningLesson(module_id=module_id, **body.model_dump())
     session.add(lesson)
     try:

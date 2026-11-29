@@ -278,6 +278,23 @@ def test_learning_course_lifecycle_and_certificate_verification(tmp_path: Path) 
             json={"title": "This must not mutate published content."},
         )
         assert immutable_lesson_update.status_code == 409
+        immutable_module_create = client.post(
+            f"{base}/courses/{course_id}/modules",
+            headers=admin_headers,
+            json={"title": "Late module", "position": 2},
+        )
+        assert immutable_module_create.status_code == 409
+        immutable_lesson_create = client.post(
+            f"{base}/modules/{module.json()['id']}/lessons",
+            headers=admin_headers,
+            json={
+                "title": "Late lesson",
+                "content_type": "text",
+                "content": "This must not alter the published curriculum.",
+                "position": 2,
+            },
+        )
+        assert immutable_lesson_create.status_code == 409
 
         # Staff membership alone must not grant access to learner curriculum.
         employee_headers = _register(client, "learning-employee@example.org")
