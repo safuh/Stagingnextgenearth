@@ -664,3 +664,15 @@ Synthetic `.test` learner identities have random undisclosed password hashes and
 - [x] Fix CDS NetCDF short-name mapping (`t2m`/`tp`), explicit netCDF4 backend opening and scalar point extraction; add adapter regression coverage.
 - [x] Full backend suite after the adapter changes: 338 passed, 4 skipped; Ruff and MyPy passed.
 - [ ] Exercise authenticated organization API ingestion, independent quality review and the governed public-release workflow using the live provider.
+
+## M176 — Learner personal participation dashboard
+
+- [x] Extend the authenticated learner dashboard to retrieve the signed-in learner's own attendance and mentorship records through the tenant-scoped personal-history APIs.
+- [x] Present mentorship relationship/status and recent attendance with course/session context and explicit empty states.
+- [x] Keep learner identity derived from the access token; no learner ID is accepted from the browser for personal-history reads.
+- [x] Do not render staff mentorship notes in the learner UI; intervention notes remain staff-only.
+- [x] Keep public course discovery and unauthenticated learner views unchanged.
+- [x] Add responsive two-column history layout with a single-column mobile presentation.
+- [x] `git diff --check`, frontend typecheck, ESLint (0 errors; existing image-optimisation warnings), and frontend unit tests pass (22 tests).
+- [ ] Complete optimized production build, GitHub CI and staging deployment verification.
+- [ ] Complete authenticated browser acceptance for learner-only account, owner dual-role account and staff-only account.

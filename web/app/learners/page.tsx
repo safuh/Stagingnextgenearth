@@ -21,6 +21,23 @@ type Application = {
   status: string;
   progress_percent: number;
 };
+type LearnerAttendance = {
+  id: string;
+  course_id: string;
+  course_title: string;
+  session_title: string;
+  session_date: string;
+  attendance_status: string;
+};
+type LearnerMentorship = {
+  id: string;
+  course_id: string;
+  course_title: string;
+  relationship: "mentor" | "mentee";
+  status: string;
+  notes: string | null;
+  created_at: string;
+};
 type CurriculumPreview = {
   modules: Array<{
     id: string;
@@ -41,6 +58,8 @@ export default function LearnerPortalPage() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [curriculumPreviews, setCurriculumPreviews] = useState<Record<string, CurriculumPreview>>({});
   const [applications, setApplications] = useState<Application[]>([]);
+  const [attendance, setAttendance] = useState<LearnerAttendance[]>([]);
+  const [mentorships, setMentorships] = useState<LearnerMentorship[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -49,10 +68,14 @@ export default function LearnerPortalPage() {
     const organization = await apiGet<{ id: string; name: string; slug: string }>(
       `/public/organizations/${ORGANIZATION_SLUG}`,
     );
-    const mine = await apiGet<Application[]>(
-      `/organizations/${organization.id}/learning/my-enrollments`,
-    );
+    const [mine, attendanceRows, mentorshipRows] = await Promise.all([
+      apiGet<Application[]>(`/organizations/${organization.id}/learning/my-enrollments`),
+      apiGet<LearnerAttendance[]>(`/organizations/${organization.id}/learning/my-attendance`),
+      apiGet<LearnerMentorship[]>(`/organizations/${organization.id}/learning/my-mentorships`),
+    ]);
     setApplications(mine);
+    setAttendance(attendanceRows);
+    setMentorships(mentorshipRows);
   }
 
   useEffect(() => {
@@ -241,6 +264,35 @@ export default function LearnerPortalPage() {
               {applications.length === 0 ? <p className="workspace-muted">You have not applied to a course yet.</p> : applications.map((application) => (
                 <p key={application.id}>{application.course_title} — {application.status.replaceAll("_", " ")} ({application.progress_percent}% complete)</p>
               ))}
+            </section>
+            <section className="learner-history-grid" aria-label="Your learning support and attendance">
+              <article className="staff-card">
+                <p className="eyebrow">LEARNING SUPPORT</p>
+                <h2>Mentorship</h2>
+                {mentorships.length === 0 ? (
+                  <p className="workspace-muted">No mentorship relationship has been assigned to your learner account yet.</p>
+                ) : mentorships.map((item) => (
+                  <div className="learner-history-item" key={item.id}>
+                    <strong>{item.course_title}</strong>
+                    <p className="workspace-muted">{item.relationship === "mentee" ? "You are receiving mentorship" : "You are listed as a mentor"} · {item.status.replaceAll("_", " ")}</p>
+                    <small>Added {new Date(item.created_at).toLocaleDateString()}</small>
+                  </div>
+                ))}
+              </article>
+              <article className="staff-card">
+                <p className="eyebrow">PARTICIPATION RECORD</p>
+                <h2>Attendance</h2>
+                {attendance.length === 0 ? (
+                  <p className="workspace-muted">No attendance has been recorded for your courses yet.</p>
+                ) : attendance.slice(0, 12).map((item) => (
+                  <div className="learner-history-item" key={item.id}>
+                    <strong>{item.session_title}</strong>
+                    <p className="workspace-muted">{item.course_title} · {item.attendance_status.replaceAll("_", " ")}</p>
+                    <small>{new Date(item.session_date).toLocaleString()}</small>
+                  </div>
+                ))}
+                {attendance.length > 12 && <p className="workspace-muted">Showing the 12 most recent records of {attendance.length}.</p>}
+              </article>
             </section>
           </>
         )}

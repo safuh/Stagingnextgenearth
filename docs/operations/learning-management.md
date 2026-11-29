@@ -222,3 +222,16 @@ Risk signals are advisory only. They do not automatically reject, suspend, compl
 All endpoints require an active organisation membership and the existing learning-management role policy. Every cohort, programme, enrolment and intervention lookup is tenant-scoped. Learner-facing routes do not return staff intervention notes.
 
 Schema migration: `0068_learning_interventions` (cohort thresholds and intervention register). Verify the migration and a backup restore before production rollout.
+
+## Learner personal dashboard
+
+The authenticated `/learners` dashboard combines the learner's own enrolments
+with personal participation history. It reads `GET /my-enrollments`,
+`GET /my-attendance` and `GET /my-mentorships` under the selected organisation.
+Attendance is shown newest first (up to 12 records in the dashboard); the API
+remains available for the full bounded personal history. Mentorship shows the
+course, whether the caller is the mentor or mentee, relationship status and
+assignment date. The learner interface deliberately does not display staff
+notes. The personal-history endpoints derive the caller from the authenticated
+principal and remain tenant-scoped; no user-supplied learner identifier is
+accepted.

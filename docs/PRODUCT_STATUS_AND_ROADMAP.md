@@ -332,3 +332,15 @@ provider coverage/freshness/quality and provenance visible in the climate
 workspace, and connect reproducible climate analyses and reviewed evidence to
 research studies and partner/funder reporting. External provider data and
 synthetic demo fixtures must remain separately labelled.
+
+## M176 — Learner personal participation dashboard
+
+The authenticated learner home now combines enrolment status with the learner's
+own mentorship relationships and attendance history. It uses the existing
+principal-scoped, tenant-scoped `/my-mentorships` and `/my-attendance` APIs,
+shows clear empty states, limits the dashboard attendance preview to the 12
+most recent records, and uses a responsive layout. The learner UI does not
+render staff mentorship notes. Public course discovery is unchanged. Local
+frontend typecheck, ESLint (zero errors; existing image-optimisation warnings)
+and all 22 frontend unit tests pass. Optimized build, CI, staging deployment
+and authenticated browser acceptance remain release gates.
