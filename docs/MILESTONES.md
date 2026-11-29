@@ -689,7 +689,7 @@ Synthetic `.test` learner identities have random undisclosed password hashes and
 - [x] Frontend typecheck, ESLint (zero errors; five existing image-optimisation warnings) and unit tests (22 passed).
 - [x] GitHub Actions run `46252550814` passes all six jobs, including frontend production/container build and Python 3.11/3.12/3.13 quality suites.
 - [x] Both Render API and web services are live on commit `d2ef3f21ae0e42fcef7c843d23195e15dab711cc`.
-- [x] Public route smoke checks pass for `/workspace/learning-admin`, `/workspace/learning-admin/interventions`, `/learners`, `/learners/sign-in` and `/research/climate`; API health returns HTTP 200.
+- [x] Public route smoke checks pass for `/workspace/learning-admin`, `/workspace/learning-admin/interventions`, `/learners`, `/learners/sign-in` and `/workspace/research/climate`; API health returns HTTP 200.
 - [ ] Authenticated staff browser acceptance for module/lesson authoring, assessment evaluation, attendance and mentorship operations.
 
 Public route checks verify routing and service availability only; they do not replace role-scoped authenticated acceptance.
