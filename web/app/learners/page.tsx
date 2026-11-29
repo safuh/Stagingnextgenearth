@@ -131,7 +131,11 @@ export default function LearnerPortalPage() {
         {},
       );
       setNotice(`Application submitted for ${course.title}. Status: ${result.status}.`);
-      await loadLearnerData();
+      try {
+        await loadLearnerData();
+      } catch {
+        setError("Your course application was saved, but the learner dashboard could not refresh. Reload this page to see the latest application status.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to submit your application.");
     } finally {

@@ -700,7 +700,19 @@ Public route checks verify routing and service availability only; they do not re
 - [x] Preserve success feedback and quiz results when the progress read fails; show an explicit refresh warning instead of reporting a successful write as a failed submission.
 - [x] Clear written-assessment input only after the submission endpoint confirms success.
 - [x] Frontend TypeScript typecheck passed; ESLint passed with five pre-existing image-optimisation warnings; frontend tests 22/22 passed.
-- [ ] GitHub CI and production build for this change.
-- [ ] Staging deployment and authenticated learner acceptance.
+- [x] GitHub Actions run `46260573233` passed all six jobs, including frontend production/container build and Python 3.11/3.12/3.13 quality suites.
+- [x] Both Render API and web services are live on commit `224212fdd8ed1de813f2daa12eb64f9ae00aaa79`.
+- [ ] Authenticated learner browser acceptance for lesson completion, quiz attempts, written assessments and certificate access.
+
+**Status: implementation, local checks, CI and staging deployment complete; authenticated learner acceptance remains.**
+
+## M179 — Learner enrolment workflow reliability
+
+- [x] Preserve successful course-application confirmation when the subsequent learner-dashboard refresh fails.
+- [x] Distinguish application-write failures from dashboard-read failures and instruct the learner to reload for the latest status.
+- [x] Keep application authorization, approval and enrolment policy unchanged.
+- [x] Frontend TypeScript typecheck passed; ESLint passed with five pre-existing image-optimisation warnings; frontend tests 22/22 passed; `git diff --check` passed.
+- [ ] Add regression coverage for post-application refresh failure and complete authenticated learner journey acceptance.
+- [ ] GitHub CI and staging deployment for this increment.
 
 **Status: implementation and local frontend checks complete; CI, deployment and authenticated acceptance pending.**
