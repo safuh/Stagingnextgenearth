@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { apiGet } from "@/lib/api";
 import { ORGANIZATION_SLUG } from "@/lib/organization";
@@ -90,7 +91,7 @@ export default function CommunityPage() {
                   {people.map((person) => (
                     <article className="portal-card people-card" key={person.id}>
                       {person.profile_image_url ? (
-                        <img className="people-avatar" src={person.profile_image_url} alt={person.full_name} width={112} height={112} loading="lazy" />
+                        <Image className="people-avatar" src={person.profile_image_url} alt={person.full_name} width={112} height={112} loading="lazy" unoptimized />
                       ) : (
                         <div className="people-avatar people-avatar-fallback" aria-hidden="true">{person.full_name.slice(0, 1)}</div>
                       )}
@@ -113,7 +114,7 @@ export default function CommunityPage() {
                     <article className="portal-card partner-card" key={partner.id}>
                       {partnerLogos[partner.name] ? (
                         <div className="partner-logo-frame">
-                          <img className="partner-logo" src={partnerLogos[partner.name]} alt={partner.name + " logo"} loading="lazy" />
+                          <Image className="partner-logo" src={partnerLogos[partner.name]} alt={partner.name + " logo"} width={220} height={120} loading="lazy" unoptimized />
                         </div>
                       ) : (
                         <div className="partner-logo-frame partner-logo-fallback" aria-hidden="true">
