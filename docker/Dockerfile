@@ -31,7 +31,11 @@ COPY scripts ./scripts
 # CHIRPS area extraction decodes provider GeoTIFF rasters at runtime.
 # Pin the geospatial binary separately from the base application lock set.
 RUN uv sync --locked --no-dev --no-editable \
-    && uv pip install --python /app/.venv/bin/python "rasterio==1.4.3" \
+    && uv pip install --python /app/.venv/bin/python \
+        "rasterio==1.4.3" \
+        "cdsapi>=0.7,<1" \
+        "xarray>=2024.7,<2027" \
+        "netCDF4>=1.7,<2" \
     && chown -R app:app /app
 
 USER app
